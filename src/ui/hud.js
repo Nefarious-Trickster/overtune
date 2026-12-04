@@ -6,6 +6,8 @@ import { OVERLAYS } from '../render/overlays.js';
 import { SPEEDS, describeDate } from '../sim/simulation.js';
 import { BIOMES, METRES_PER_UNIT, tempToCelsius } from '../sim/biomes.js';
 import { Surface } from '../sim/world.js';
+import { SPECIES, populationCounts } from '../sim/life.js';
+import { DAYS_PER_YEAR } from '../sim/simulation.js';
 
 const SPEED_ICONS = ['❚❚', '▶', '▶▶', '▶▶▶'];
 
@@ -108,6 +110,14 @@ export class Hud {
       $('hud-date').textContent = date;
       this.lastDate = date;
     }
+    this.mapTimer = (this.mapTimer ?? 0) - dt;
+    if (this.view.mapDirty && this.mapTimer <= 0) {
+      // Land changed: redraw the minimap and any overlay, at most twice a second.
+      this.view.mapDirty = false;
+      this.mapTimer = 0.5;
+      if (this.view.overlayKey) this.view.setOverlay(this.view.overlayKey);
+      this.minimap.setWorld(this.view, this.view.overlayTex);
+    }
     this.minimap.draw();
     this.updateInspect();
 
@@ -117,11 +127,15 @@ export class Hud {
       this.fps = Math.round(this.frames / this.fpsTime);
       this.frames = 0;
       this.fpsTime = 0;
+      const counts = populationCounts(w);
+      const people = counts.human;
+      const animals = counts.sheep + counts.deer + counts.wolf;
+      $('hud-pop').textContent = people || animals ? `${people} ${people === 1 ? 'person' : 'people'} · ${animals} ${animals === 1 ? 'animal' : 'animals'}` : '';
       if (this.debug) {
         const s = this.view.stats();
         const c = this.view.controls.cur;
         $('debug').textContent =
-          `${this.fps} fps\ndraw calls ${s.calls}\ntriangles ${(s.triangles / 1000).toFixed(0)}k\nchunks ${s.chunks} · plant chunks ${s.plants}\ngraphics ${s.quality}\n` +
+          `${this.fps} fps\ndraw calls ${s.calls}\ntriangles ${(s.triangles / 1000).toFixed(0)}k\nchunks ${s.chunks} · plant chunks ${s.plants}\ncreatures ${s.creatures} · fires ${w.fires.size} · storms ${w.storms.length}\ngraphics ${s.quality}\n` +
           `cam ${c.x.toFixed(0)},${c.z.toFixed(0)} zoom ${c.dist.toFixed(0)}\nday ${w.day}`;
       }
     }
@@ -139,6 +153,31 @@ export class Hud {
       return;
     }
     const w = this.view.world;
+    // A creature under the cursor takes precedence over the ground.
+    let near = null;
+    let nd = 0.8;
+    for (const c of w.creatures) {
+      const d = Math.hypot(c.x - hit.x, c.z - hit.z);
+      if (d < nd) {
+        nd = d;
+        near = c;
+      }
+    }
+    if (near) {
+      const sp = SPECIES[near.species];
+      const years = Math.floor(near.age / DAYS_PER_YEAR);
+      const doing = { wander: 'Wandering', flee: 'Fleeing', chase: 'Hunting' }[near.state] ?? 'Resting';
+      const rows = [['Kind', sp.name], ['Age', years < 1 ? 'Newborn' : `${years} ${years === 1 ? 'year' : 'years'}`], ['Doing', near.pause > 0 ? 'Resting' : doing]];
+      if (sp.hunter) rows.push(['Hunger', near.hunger > 40 ? 'Starving' : near.hunger > 12 ? 'Hungry' : 'Fed']);
+      const title = near.name ?? sp.name;
+      const key = `c${near.id}` + rows.map((r) => r.join(':')).join('|');
+      if (key !== this.inspectKey) {
+        this.inspectKey = key;
+        box.replaceChildren(el('h3', {}, title), el('dl', {}, rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])));
+      }
+      box.hidden = false;
+      return;
+    }
     const cell = w.describeCell(Math.round(hit.x), Math.round(hit.z));
     if (!cell) {
       box.hidden = true;
@@ -158,6 +197,9 @@ export class Hud {
     } else {
       rows.push(['Elevation', `${Math.round(cell.height * METRES_PER_UNIT)} m`]);
       rows.push(['Growth', floraWord(cell.flora, biome.name)]);
+      const ci = cell.z * w.width + cell.x;
+      if (w.fires.has(ci)) rows.unshift(['Fire', 'Burning']);
+      else if (cell.surface & Surface.BURNT) rows.unshift(['Fire', 'Scorched']);
     }
     rows.push(['Temperature', `${tempToCelsius(cell.temperature)} °C`]);
     if (cell.height > 0) rows.push(['Moisture', `${Math.round(cell.moisture * 100)}%`]);

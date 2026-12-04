@@ -137,9 +137,35 @@ kbd { font: 600 12px var(--sans); background: rgba(255, 255, 255, 0.08); border:
 #minimap-wrap { position: absolute; right: 12px; bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 5px; line-height: 0; }
 #minimap { width: 200px; height: 200px; border-radius: 3px; cursor: crosshair; }
 
-#hint { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: rgba(12, 13, 16, 0.72); border-radius: 20px; padding: 8px 18px; font-size: 14px; color: var(--ink-dim); pointer-events: none; transition: opacity 0.8s; white-space: nowrap; }
+#hint { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); background: rgba(12, 13, 16, 0.72); border-radius: 20px; padding: 8px 18px; font-size: 14px; color: var(--ink-dim); pointer-events: none; transition: opacity 0.8s; white-space: nowrap; }
 #hint.gone { opacity: 0; }
 #debug { position: absolute; left: 12px; top: 84px; background: rgba(0,0,0,0.6); font: 12px/1.5 ui-monospace, monospace; padding: 6px 10px; border-radius: 4px; white-space: pre; pointer-events: none; }
+
+#hud-pop { font-size: 13px !important; color: var(--ink-faint) !important; }
+#hud-pop:empty { display: none; }
+
+#hotbar-wrap { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+#hotbar { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 5px; pointer-events: auto; }
+#hotbar button { position: relative; width: 56px; height: 56px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line-soft); border-radius: 7px; background: rgba(255, 255, 255, 0.03); color: var(--ink-dim); }
+#hotbar button svg { width: 28px; height: 28px; }
+#hotbar button small { position: absolute; top: 3px; left: 5px; font: 600 11px var(--sans); color: var(--ink-faint); }
+#hotbar button:hover { color: var(--ink); border-color: var(--gold-dim); }
+#hotbar button.on { color: var(--slot, var(--gold-hi)); border-color: var(--gold); background: rgba(216, 180, 104, 0.16); box-shadow: 0 0 0 1px var(--gold) inset, 0 0 14px rgba(216, 180, 104, 0.25); }
+#hotbar .more { width: 36px; font-size: 18px; color: var(--ink-faint); }
+#hotbar .sep { width: 1px; background: var(--line-soft); margin: 6px 3px; }
+#power-info { background: rgba(12, 13, 16, 0.78); border-radius: 16px; padding: 5px 14px; font-size: 14px; display: flex; gap: 12px; align-items: baseline; }
+#power-info b { font: 600 14px var(--serif); letter-spacing: 0.05em; color: var(--gold-hi); }
+#power-info span { color: var(--ink-faint); font-size: 13px; }
+
+#power-list { display: flex; flex-direction: column; gap: 16px; margin-top: 10px; max-height: 60vh; overflow: auto; }
+#power-list h3 { font: 600 14px var(--serif); letter-spacing: 0.08em; color: var(--ink-faint); margin: 0 0 8px; text-transform: uppercase; }
+#power-list .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+#power-list button { display: grid; grid-template-columns: 36px 1fr; gap: 4px 12px; align-items: center; text-align: left; padding: 10px 12px; line-height: 1.25; }
+#power-list button svg { width: 30px; height: 30px; grid-row: span 2; color: var(--gold-hi); }
+#power-list button b { font-weight: 700; }
+#power-list button span { font-size: 13px; color: var(--ink-dim); }
+#power-list button em { font-style: normal; font-size: 11px; color: var(--ink-faint); margin-left: 6px; }
+canvas#view.aiming { cursor: crosshair; }
 
 #toasts { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 40; pointer-events: none; }
 .toast { background: var(--panel-solid); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 18px; font-size: 15px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); animation: toast-in 0.25s ease-out; }

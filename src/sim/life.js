@@ -1,0 +1,303 @@
+// Living things: people and animals that wander the land, graze, hunt, flee,
+// breed and die. Plain data in world.creatures so saving needs nothing extra.
+import { Biome } from './biomes.js';
+import { Surface } from './world.js';
+import { DAYS_PER_YEAR } from './simulation.js';
+
+export const SPECIES = {
+  human: {
+    name: 'Human', plural: 'Humans', speed: 0.5, life: [55, 80], roam: 5, social: true,
+    breed: 0, cap: 0, color: '#c8a26a',
+  },
+  sheep: {
+    name: 'Sheep', plural: 'Sheep', speed: 0.32, fleeSpeed: 1.1, life: [9, 13], roam: 3,
+    breed: 1 / 110, cap: 400, prey: true, likes: [Biome.GRASSLAND, Biome.HILLS, Biome.TUNDRA],
+  },
+  deer: {
+    name: 'Deer', plural: 'Deer', speed: 0.55, fleeSpeed: 1.6, life: [10, 15], roam: 6,
+    breed: 1 / 150, cap: 400, prey: true, likes: [Biome.FOREST, Biome.GRASSLAND, Biome.HILLS],
+  },
+  wolf: {
+    name: 'Wolf', plural: 'Wolves', speed: 0.6, chaseSpeed: 1.45, life: [8, 12], roam: 8,
+    breed: 1 / 220, cap: 120, hunter: true, likes: [Biome.FOREST, Biome.HILLS, Biome.TUNDRA, Biome.SNOW],
+  },
+};
+
+const NAMES_A = ['Al', 'Bran', 'Cor', 'Da', 'Ed', 'Fen', 'Gar', 'Hal', 'Ise', 'Jor', 'Ka', 'Lio', 'Mar', 'Ne', 'Os', 'Per', 'Ro', 'Sae', 'Tor', 'Ul', 'Ve', 'Wyn', 'Ys'];
+const NAMES_B = ['ric', 'wen', 'dra', 'mund', 'a', 'eth', 'is', 'on', 'ra', 'win', 'ga', 'ric', 'el', 'ith', 'an', 'ia', 'old', 'ra', 'ven', 'ys'];
+
+function personName(rand) {
+  return NAMES_A[Math.floor(rand() * NAMES_A.length)] + NAMES_B[Math.floor(rand() * NAMES_B.length)];
+}
+
+/** Can a creature stand on this point? */
+export function walkable(world, x, z) {
+  if (x < 1 || z < 1 || x > world.width - 2 || z > world.depth - 2) return false;
+  const i = Math.round(z) * world.width + Math.round(x);
+  return world.height[i] > 0.12 && !(world.surface[i] & Surface.LAVA) && world.height[i] < 34;
+}
+
+/** Make a creature at a point. Returns it, or null if it cannot live there. */
+export function spawnCreature(world, species, x, z, rand = Math.random) {
+  const sp = SPECIES[species];
+  if (!sp || !walkable(world, x, z)) return null;
+  const [y0, y1] = sp.life;
+  const c = {
+    id: world.nextId++,
+    species,
+    x,
+    z,
+    dir: rand() * Math.PI * 2,
+    tx: x,
+    tz: z,
+    pause: rand() * 2,
+    age: Math.floor(DAYS_PER_YEAR * (species === 'human' ? 16 + rand() * 10 : 1 + rand() * 2)),
+    lifespan: Math.floor(DAYS_PER_YEAR * (y0 + rand() * (y1 - y0))),
+    hunger: 0,
+    state: 'wander',
+    seed: Math.floor(rand() * 1e6),
+  };
+  if (species === 'human') c.name = personName(rand);
+  world.creatures.push(c);
+  return c;
+}
+
+/** Remove creatures. Returns the ones that died. */
+export function killWhere(world, sim, test, cause) {
+  const dead = [];
+  world.creatures = world.creatures.filter((c) => {
+    if (!test(c)) return true;
+    dead.push(c);
+    return false;
+  });
+  for (const c of dead) sim?.emit('death', { creature: c, cause });
+  return dead;
+}
+
+export function killInRadius(world, sim, x, z, radius, cause) {
+  const r2 = radius * radius;
+  return killWhere(world, sim, (c) => (c.x - x) ** 2 + (c.z - z) ** 2 <= r2, cause);
+}
+
+export function populationCounts(world) {
+  const counts = {};
+  for (const k of Object.keys(SPECIES)) counts[k] = 0;
+  for (const c of world.creatures) counts[c.species]++;
+  return counts;
+}
+
+/** A simple bucket grid, rebuilt each day, for "who is near me" questions. */
+class Grid {
+  constructor(list, size = 8) {
+    this.size = size;
+    this.map = new Map();
+    for (const c of list) {
+      const k = this.key(c.x, c.z);
+      let b = this.map.get(k);
+      if (!b) this.map.set(k, (b = []));
+      b.push(c);
+    }
+  }
+
+  key(x, z) {
+    return Math.floor(x / this.size) * 4096 + Math.floor(z / this.size);
+  }
+
+  /** Nearest creature within radius that passes test. */
+  nearest(x, z, radius, test) {
+    let best = null;
+    let bd = radius * radius;
+    const s = this.size;
+    const r = Math.ceil(radius / s);
+    const gx = Math.floor(x / s);
+    const gz = Math.floor(z / s);
+    for (let a = gx - r; a <= gx + r; a++) {
+      for (let b = gz - r; b <= gz + r; b++) {
+        const list = this.map.get(a * 4096 + b);
+        if (!list) continue;
+        for (const c of list) {
+          const d = (c.x - x) ** 2 + (c.z - z) ** 2;
+          if (d < bd && test(c)) {
+            bd = d;
+            best = c;
+          }
+        }
+      }
+    }
+    return best;
+  }
+}
+
+export class LifeSystem {
+  constructor(rand = Math.random) {
+    this.rand = rand;
+  }
+
+  pickTarget(world, c, sp) {
+    const rand = this.rand;
+    for (let k = 0; k < 8; k++) {
+      const a = rand() * Math.PI * 2;
+      const r = sp.roam * (0.3 + rand() * 0.7);
+      const x = c.x + Math.cos(a) * r;
+      const z = c.z + Math.sin(a) * r;
+      if (!walkable(world, x, z)) continue;
+      // Animals prefer their favourite ground.
+      if (sp.likes && k < 5) {
+        const b = world.biome[Math.round(z) * world.width + Math.round(x)];
+        if (!sp.likes.includes(b) && rand() < 0.6) continue;
+      }
+      c.tx = x;
+      c.tz = z;
+      return true;
+    }
+    return false;
+  }
+
+  /** Movement, every frame. */
+  step(world, days) {
+    const move = Math.min(days, 2);
+    if (move <= 0) return;
+    let byId = null;
+    for (const c of world.creatures) {
+      const sp = SPECIES[c.species];
+      if (c.state === 'chase' && c.prey) {
+        // Hunters follow their prey as it moves, not where it was this morning.
+        byId ??= new Map(world.creatures.map((o) => [o.id, o]));
+        const prey = byId.get(c.prey);
+        if (prey) {
+          c.tx = prey.x;
+          c.tz = prey.z;
+        }
+      }
+      if (c.pause > 0) {
+        c.pause -= move;
+        continue;
+      }
+      const speed = c.state === 'flee' ? sp.fleeSpeed : c.state === 'chase' ? sp.chaseSpeed : sp.speed;
+      const dx = c.tx - c.x;
+      const dz = c.tz - c.z;
+      const d = Math.hypot(dx, dz);
+      const stepLen = Math.min(d, (speed ?? sp.speed) * move);
+      if (d < 0.05) {
+        if (c.state === 'wander') {
+          c.pause = this.rand() * (c.species === 'human' ? 1.5 : 3);
+          this.pickTarget(world, c, sp);
+        }
+        continue;
+      }
+      const nx = c.x + (dx / d) * stepLen;
+      const nz = c.z + (dz / d) * stepLen;
+      if (walkable(world, nx, nz)) {
+        c.x = nx;
+        c.z = nz;
+      } else {
+        this.pickTarget(world, c, sp);
+      }
+      // Turn smoothly toward the way we are going.
+      const want = Math.atan2(dx, dz);
+      let diff = want - c.dir;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      c.dir += diff * Math.min(1, move * 6);
+    }
+  }
+
+  /** Daily life: ageing, hunger, hunting, fleeing, breeding, death. */
+  tick(world, sim) {
+    const list = world.creatures;
+    if (!list.length) return;
+    const rand = this.rand;
+    const grid = new Grid(list);
+    const counts = populationCounts(world);
+    const born = [];
+    const dead = new Map();
+    const W = world.width;
+    for (const c of list) {
+      const sp = SPECIES[c.species];
+      c.age++;
+      const i = Math.round(c.z) * W + Math.round(c.x);
+      if (world.height[i] <= 0) {
+        dead.set(c, 'drowned');
+        continue;
+      }
+      if (world.surface[i] & Surface.LAVA) {
+        dead.set(c, 'burned');
+        continue;
+      }
+      if (world.fires.has(i) && rand() < 0.35) {
+        dead.set(c, 'burned');
+        continue;
+      }
+      if (c.age > c.lifespan) {
+        dead.set(c, 'age');
+        continue;
+      }
+      if (sp.hunter) {
+        c.hunger++;
+        if (c.hunger > 70) {
+          dead.set(c, 'starved');
+          continue;
+        }
+        if (c.hunger > 12) {
+          const prey = grid.nearest(c.x, c.z, 9, (o) => SPECIES[o.species].prey && !dead.has(o));
+          if (prey) {
+            c.state = 'chase';
+            c.prey = prey.id;
+            c.tx = prey.x;
+            c.tz = prey.z;
+            c.pause = 0;
+            if ((prey.x - c.x) ** 2 + (prey.z - c.z) ** 2 < 1) {
+              dead.set(prey, 'hunted');
+              c.hunger = 0;
+              c.state = 'wander';
+              c.pause = 1 + rand() * 2;
+            }
+          } else if (c.state === 'chase') c.state = 'wander';
+        } else if (c.state === 'chase') c.state = 'wander';
+      }
+      if (sp.prey) {
+        const wolf = grid.nearest(c.x, c.z, 6, (o) => o.species === 'wolf' && o.hunger > 12);
+        if (wolf) {
+          c.state = 'flee';
+          c.pause = 0;
+          const dx = c.x - wolf.x;
+          const dz = c.z - wolf.z;
+          const d = Math.hypot(dx, dz) || 1;
+          const tx = c.x + (dx / d) * 5;
+          const tz = c.z + (dz / d) * 5;
+          if (walkable(world, tx, tz)) {
+            c.tx = tx;
+            c.tz = tz;
+          } else this.pickTarget(world, c, sp);
+        } else if (c.state === 'flee') c.state = 'wander';
+      }
+      if (sp.social && c.state === 'wander' && rand() < 0.15) {
+        // People drift toward one another.
+        const friend = grid.nearest(c.x, c.z, 14, (o) => o !== c && o.species === c.species);
+        if (friend && (friend.x - c.x) ** 2 + (friend.z - c.z) ** 2 > 9) {
+          const tx = (friend.x + c.x) / 2 + (rand() - 0.5) * 2;
+          const tz = (friend.z + c.z) / 2 + (rand() - 0.5) * 2;
+          if (walkable(world, tx, tz)) {
+            c.tx = tx;
+            c.tz = tz;
+          }
+        }
+      }
+      const adult = c.age > DAYS_PER_YEAR * 1.5;
+      if (sp.breed && adult && counts[c.species] + born.length < sp.cap && rand() < sp.breed && (!sp.hunter || c.hunger < 25)) {
+        const mate = grid.nearest(c.x, c.z, 6, (o) => o !== c && o.species === c.species);
+        if (mate) born.push([c.species, c.x + (rand() - 0.5), c.z + (rand() - 0.5)]);
+      }
+    }
+    if (dead.size) {
+      world.creatures = list.filter((c) => !dead.has(c));
+      for (const [c, cause] of dead) sim.emit('death', { creature: c, cause });
+    }
+    for (const [species, x, z] of born) {
+      const c = spawnCreature(world, species, x, z, rand);
+      if (c) {
+        c.age = 0;
+        sim.emit('birth', { creature: c });
+      }
+    }
+  }
+}

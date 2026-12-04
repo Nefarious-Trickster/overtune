@@ -92,6 +92,15 @@
   </div>
 </section>
 
+<!-- ============================================================ powers -->
+<section id="powers" class="modal" hidden>
+  <div class="panel wide">
+    <header><h2>Powers</h2><button class="x" data-close aria-label="Close">×</button></header>
+    <p class="hint">Click a power to take it up. Hover one and press <kbd>1</kbd>–<kbd>9</kbd> to put it on that hotbar slot.</p>
+    <div id="power-list"></div>
+  </div>
+</section>
+
 <!-- ============================================================ settings -->
 <section id="settings" class="modal" hidden>
   <div class="panel">
@@ -119,6 +128,11 @@
       <dt>Right-drag</dt><dd>Grab and pan the land</dd>
       <dt>Middle-drag, <kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>F</kbd></dt><dd>Rotate and tilt</dd>
       <dt><kbd>H</kbd></dt><dd>Overview of the whole world</dd>
+      <dt><kbd>1</kbd> – <kbd>9</kbd></dt><dd>Take up a power from the hotbar</dd>
+      <dt>Left mouse</dt><dd>Use the power (hold for land, rain and spawning)</dd>
+      <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Brush smaller or larger</dd>
+      <dt><kbd>P</kbd></dt><dd>All powers</dd>
+      <dt>Right-click, <kbd>Esc</kbd></dt><dd>Put the power down</dd>
       <dt><kbd>Space</kbd></dt><dd>Pause or resume time</dd>
       <dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>Slower or faster time</dd>
       <dt><kbd>B</kbd> <kbd>L</kbd> <kbd>T</kbd> <kbd>M</kbd></dt><dd>Overlays: biomes, elevation, temperature, moisture</dd>
@@ -152,7 +166,7 @@
 <!-- ============================================================ HUD -->
 <div id="hud" hidden>
   <div id="topbar">
-    <div class="world-id"><b id="hud-name"></b><span id="hud-date"></span></div>
+    <div class="world-id"><b id="hud-name"></b><span id="hud-date"></span><span id="hud-pop"></span></div>
     <div class="speeds" id="speeds"></div>
     <button id="hud-menu" class="icon" title="Menu (Esc)">☰</button>
   </div>
@@ -163,6 +177,10 @@
   <div id="inspect" hidden></div>
   <div id="minimap-wrap"><canvas id="minimap" width="200" height="200"></canvas></div>
   <div id="hint"></div>
+  <div id="hotbar-wrap">
+    <div id="power-info" hidden><b id="power-name"></b><span id="power-brush"></span></div>
+    <div id="hotbar"></div>
+  </div>
   <div id="debug" hidden></div>
 </div>
 <div id="toasts"></div>

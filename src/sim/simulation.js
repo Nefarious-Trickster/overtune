@@ -52,6 +52,9 @@ export class Simulation {
       days = MAX_DAYS_PER_FRAME;
       this.carry = 0;
     }
+    // Continuous systems (movement) advance by fractional days every frame.
+    const flow = Math.min(seconds * rate, MAX_DAYS_PER_FRAME);
+    for (const s of this.systems) s.step?.(this.world, flow, this);
     for (let d = 0; d < days; d++) this.tick();
     return days;
   }
@@ -60,7 +63,7 @@ export class Simulation {
     const w = this.world;
     const prevSeason = describeDate(w.day).season;
     w.day++;
-    for (const s of this.systems) s.tick(w, this);
+    for (const s of this.systems) s.tick?.(w, this);
     const date = describeDate(w.day);
     if (date.season !== prevSeason) this.emit('season', date);
   }
@@ -68,6 +71,11 @@ export class Simulation {
   on(fn) {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /** Tell the renderer that a rectangle of cells changed. what: 'height' | 'surface'. */
+  changed(x0, z0, x1, z1, what = 'surface') {
+    this.emit('cells', { x0, z0, x1, z1, what });
   }
 
   emit(type, data) {

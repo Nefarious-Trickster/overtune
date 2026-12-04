@@ -8,6 +8,9 @@ import { Simulation, describeDate } from './sim/simulation.js';
 import { randomSeedString } from './sim/rng.js';
 import { OVERLAYS } from './render/overlays.js';
 import * as saves from './io/saves.js';
+import { GodHand } from './ui/hotbar.js';
+import { LifeSystem } from './sim/life.js';
+import { FireSystem, WeatherSystem, GrowthSystem } from './sim/nature.js';
 
 const TITLE_SEED = 'raven-crown-7031';
 
@@ -15,6 +18,8 @@ const view = new WorldView($('view'));
 const QUALITY_KEY = 'genesis.quality';
 view.setQuality(localStorage.getItem(QUALITY_KEY) || 'high');
 const hud = new Hud(view);
+const hand = new GodHand(view, () => (game.mode === 'playing' && !topModal() ? game : null));
+hand.onUse = () => (game.unsaved = true);
 
 const game = {
   mode: 'title', // 'title' | 'playing'
@@ -102,6 +107,7 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 async function showTitle() {
   game.mode = 'title';
+  hand.select(null);
   game.world = null;
   game.sim = null;
   game.slotId = null;
@@ -193,6 +199,7 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
   game.mode = 'playing';
   game.world = world;
   game.sim = new Simulation(world);
+  game.sim.systems.push(new LifeSystem(), new FireSystem(), new WeatherSystem(), new GrowthSystem());
   game.slotId = slotId;
   game.slotName = slotName;
   game.savedDay = slotId ? world.day : null;
@@ -205,15 +212,31 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
   view.setWorld(world, camera);
   view.controls.enabled = true;
   hud.attach(game.sim);
-  game.sim.on((type) => {
+  hand.select(null);
+  game.sim.on((type, data) => {
     if (type === 'speed' && game.sim.speedIndex > 0) game.lastSpeed = game.sim.speedIndex;
+    else if (type === 'cells') view.markChanged(data);
+    else if (type === 'death') onDeath(data);
   });
   if (isNew) {
     const last = world.chronicle[world.chronicle.length - 1];
     if (last) toast(last.text, { ms: 4500 });
   }
-  hud.showHint('W A S D to move · Wheel to zoom · Right-drag to pan · Middle-drag to rotate · Esc for menu');
+  hud.showHint('W A S D to move · Wheel to zoom · Right-drag to pan · Middle-drag to rotate · Esc for menu', 7000);
+  clearTimeout(game.hintTimer);
+  game.hintTimer = setTimeout(() => {
+    if (game.mode === 'playing') hud.showHint('Press 1–9 for a power, then click the land · P for all powers · Right-click puts it down');
+  }, 7600);
   $('view').focus();
+}
+
+function onDeath({ creature: c, cause }) {
+  const cam = view.camera.position;
+  if ((c.x - cam.x) ** 2 + (c.z - cam.z) ** 2 < 220 * 220) {
+    const color = cause === 'burned' || cause === 'lightning' ? 0x3a3430 : cause === 'drowned' ? 0xbfe3ff : 0xf0e6d2;
+    view.effects.puff(c.x, Math.max(0, view.data.heightAt(c.x, c.z)), c.z, color, 0.55, 0.7);
+  }
+  if (c.species === 'human' && cause === 'smitten') game.world.record('death', `${c.name} was smitten by the gods.`);
 }
 
 function isDirty() {
@@ -403,6 +426,11 @@ window.addEventListener('keydown', (e) => {
   const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
   if (e.code === 'Escape') {
     if (!$('loading').hidden) return;
+    if (hand.selected && !topModal()) {
+      hand.select(null);
+      e.preventDefault();
+      return;
+    }
     if (topModal() === 'pause') closePause();
     else if (!cancelTopModal()) openPause();
     e.preventDefault();
@@ -411,6 +439,10 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
     e.preventDefault();
     if (game.mode === 'playing' && !topModal()) save(false);
+    return;
+  }
+  if (!typing && game.mode === 'playing' && hand.onKey(e)) {
+    e.preventDefault();
     return;
   }
   if (typing || topModal() || game.mode !== 'playing') return;
@@ -456,6 +488,7 @@ function frame(now) {
   if (game.mode === 'playing' && game.sim) {
     game.sim.update(dt);
     view.update(dt);
+    hand.update(dt);
     hud.update(dt);
   } else if (view.world) {
     view.controls.goal.yaw += dt * 0.035;

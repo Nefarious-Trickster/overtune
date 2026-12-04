@@ -10,6 +10,8 @@ export const Surface = Object.freeze({
   LAVA: 1,
   /** Water cut off from the open sea. */
   LAKE: 2,
+  /** Scorched by fire; fades as plants grow back. */
+  BURNT: 4,
 });
 
 /** Names of the per-cell arrays and their types, in save order. */
@@ -48,6 +50,15 @@ export class World {
     this.volcanoes = [];
     /** Major events, oldest first: { day, kind, text }. */
     this.chronicle = [];
+    /** Living things: { id, species, x, z, dir, age, ... } (see life.js). */
+    this.creatures = [];
+    this.nextId = 1;
+    /** Burning cells: cell index -> heat (0..1). */
+    this.fires = new Map();
+    /** Rain storms: { x, z, radius, days }. */
+    this.storms = [];
+    /** Cells growing back: cell index -> flora it is heading for (0..255). */
+    this.regrow = new Map();
   }
 
   index(x, z) {
@@ -134,6 +145,11 @@ export class World {
       day: this.day,
       volcanoes: this.volcanoes,
       chronicle: this.chronicle,
+      creatures: this.creatures,
+      nextId: this.nextId,
+      fires: [...this.fires],
+      storms: this.storms,
+      regrow: [...this.regrow],
     };
   }
 
@@ -143,6 +159,11 @@ export class World {
     this.day = meta.day ?? 0;
     this.volcanoes = meta.volcanoes ?? [];
     this.chronicle = meta.chronicle ?? [];
+    this.creatures = meta.creatures ?? [];
+    this.nextId = meta.nextId ?? this.creatures.reduce((m, c) => Math.max(m, c.id + 1), 1);
+    this.fires = new Map(meta.fires ?? []);
+    this.storms = meta.storms ?? [];
+    this.regrow = new Map(meta.regrow ?? []);
   }
 
   /**

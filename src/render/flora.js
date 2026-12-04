@@ -505,7 +505,10 @@ export class Flora {
       const cx0 = c.cx * CHUNK;
       const cz0 = c.cz * CHUNK;
       if (x1 < cx0 - 1 || x0 > cx0 + CHUNK + 1 || z1 < cz0 - 1 || z0 > cz0 + CHUNK + 1) continue;
-      this.drop(key);
+      // Keep showing the old plants until the new ones are built.
+      c.items = null;
+      if (c.tier) c.tier = 'stale';
+      c.coverStale = true;
     }
   }
 
@@ -542,6 +545,11 @@ export class Flora {
       if (!c) c = { cx: w.cx, cz: w.cz, items: null, tier: null, plants: null, coverGroup: null };
       this.chunks.set(w.key, c);
       if (c.tier !== w.tier && builds < budget) {
+        if (c.coverStale) {
+          disposeGroup(c.coverGroup);
+          c.coverGroup = null;
+          c.coverStale = false;
+        }
         c.items ??= placePlants(this.world, this.data, w.cx * CHUNK, w.cz * CHUNK, CHUNK);
         disposeGroup(c.plants);
         c.plants = w.tier === 'near' ? buildNear(c.items, this.assets, this.shadows, this.data) : buildFar(c.items, this.shadows, this.data);

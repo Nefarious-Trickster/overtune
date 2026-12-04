@@ -12,6 +12,12 @@ import { Flora } from './flora.js';
 import { loadNatureAssets } from './assets.js';
 import { PostStack } from './post.js';
 import { COLORS } from './palette.js';
+import { CreatureView } from './life.js';
+import { Effects } from './effects.js';
+import { CHUNK } from './terrain.js';
+
+/** Ambient occlusion looks this many cells out, so edits refresh this far around. */
+const AO_REACH = 13;
 
 /** Graphics presets. */
 export const QUALITY = {
@@ -48,7 +54,16 @@ export class WorldView {
     this.hemi = new THREE.HemisphereLight(new THREE.Color(COLORS.hemiSky), new THREE.Color(COLORS.hemiGround), 4.3);
     this.scene.add(this.hemi);
 
+    this.hemiBase = this.hemi.intensity;
     this.post = new PostStack(this.renderer, this.scene, this.camera);
+    this.effects = new Effects(this);
+    /** Cells changed by the simulation, waiting to be redrawn. */
+    this.dirtyHeight = null;
+    this.dirtyChunks = new Set();
+    this.dirtyFlora = null;
+    this.dirtyTimer = 0;
+    /** Set when the minimap or overlay should be redrawn. */
+    this.mapDirty = false;
     this.assets = null;
     loadNatureAssets().then((a) => {
       this.assets = a;
@@ -96,6 +111,7 @@ export class WorldView {
       this.terrain.setShadows(shadows);
     }
     this.flora?.setQuality(q.flora, shadows);
+    this.creatures?.setShadows(shadows);
     // Every material must recompile when shadows switch on or off.
     this.scene.traverse((o) => {
       if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true;
@@ -114,6 +130,11 @@ export class WorldView {
     this.flora.setQuality(this.quality.flora, this.quality.shadows > 0);
     if (this.assets) this.flora.setAssets(this.assets);
     this.water = new Water(world, this.scene);
+    this.creatures = new CreatureView(world, this.data, this.scene);
+    this.creatures.setShadows(this.quality.shadows > 0);
+    this.dirtyHeight = null;
+    this.dirtyChunks.clear();
+    this.dirtyFlora = null;
     this.clouds = new Clouds(world, this.scene, mulberry32(seedFrom(String(world.params.seed)) + 7));
     this.controls = new GodCamera(this.camera, this.canvas, world);
     this.controls.pickGround = (x, y) => this.pick(x, y);
@@ -130,6 +151,8 @@ export class WorldView {
     if (!this.world) return;
     this.terrain.dispose();
     this.flora.dispose();
+    this.creatures.dispose();
+    this.effects.clear();
     this.water.dispose();
     this.clouds.dispose();
     this.controls.dispose();
@@ -155,6 +178,54 @@ export class WorldView {
 
   updateStreaming(budget = 5) {
     return this.terrain.update(this.camera.position, this.viewDistance(), budget);
+  }
+
+  /** The simulation changed some cells; redraw them soon. */
+  markChanged({ x0, z0, x1, z1, what }) {
+    const grow = (r) => (r ? { x0: Math.min(r.x0, x0), z0: Math.min(r.z0, z0), x1: Math.max(r.x1, x1), z1: Math.max(r.z1, z1) } : { x0, z0, x1, z1 });
+    if (what === 'height') {
+      this.dirtyHeight = grow(this.dirtyHeight);
+    } else {
+      for (let cz = Math.floor(z0 / CHUNK); cz <= Math.floor((z1 - 1) / CHUNK); cz++) {
+        for (let cx = Math.floor(x0 / CHUNK); cx <= Math.floor((x1 - 1) / CHUNK); cx++) this.dirtyChunks.add(cz * 4096 + cx);
+      }
+    }
+  }
+
+  /** Redraw what the simulation changed: land edits at once, the rest in batches. */
+  flushChanges(dt) {
+    const h = this.dirtyHeight;
+    if (h) {
+      this.dirtyHeight = null;
+      const r = AO_REACH;
+      this.data.update(h.x0 - r, h.z0 - r, h.x1 + r, h.z1 + r);
+      this.terrain.invalidate(h.x0 - r, h.z0 - r, h.x1 + r, h.z1 + r);
+      this.water.update(h.x0 - 1, h.z0 - 1, h.x1 + 1, h.z1 + 1);
+      const f = this.dirtyFlora;
+      this.dirtyFlora = f ? { x0: Math.min(f.x0, h.x0), z0: Math.min(f.z0, h.z0), x1: Math.max(f.x1, h.x1), z1: Math.max(f.z1, h.z1) } : h;
+      this.mapDirty = true;
+    }
+    this.dirtyTimer -= dt;
+    if (this.dirtyTimer > 0) return;
+    this.dirtyTimer = 0.3;
+    if (this.dirtyFlora) {
+      const f = this.dirtyFlora;
+      this.flora.invalidate(f.x0 - 1, f.z0 - 1, f.x1 + 1, f.z1 + 1);
+      this.dirtyFlora = null;
+    }
+    if (this.dirtyChunks.size) {
+      for (const key of this.dirtyChunks) {
+        const cx = key % 4096;
+        const cz = Math.floor(key / 4096);
+        const x0 = cx * CHUNK;
+        const z0 = cz * CHUNK;
+        this.data.update(x0 - 1, z0 - 1, x0 + CHUNK + 1, z0 + CHUNK + 1);
+        this.terrain.invalidate(x0 + 1, z0 + 1, x0 + CHUNK - 2, z0 + CHUNK - 2);
+        this.flora.invalidate(x0 + 1, z0 + 1, x0 + CHUNK - 2, z0 + CHUNK - 2);
+      }
+      this.dirtyChunks.clear();
+      this.mapDirty = true;
+    }
   }
 
   /** Point the sun's shadow box at what the camera is looking at. */
@@ -202,7 +273,11 @@ export class WorldView {
     this.clouds.update(this.time);
     this.updateSun();
     this.updateStreaming();
+    this.flushChanges(dt);
     this.flora.update(this.camera.position, 2);
+    this.creatures.update(dt);
+    this.effects.update(dt, this.time);
+    this.hemi.intensity = this.hemiBase + this.effects.flash * 9;
     // Tilt-shift reads as a miniature world close in; fade it out far away.
     const dist = this.controls.cur.dist;
     this.post.setTilt(0.6 * (1 - THREE.MathUtils.smoothstep(dist, 60, 400)) * Math.min(1, this.controls.cur.pitch / 0.9));
@@ -281,6 +356,7 @@ export class WorldView {
       triangles: info.render.triangles,
       chunks: this.terrain?.stats.chunks ?? 0,
       plants: this.flora?.chunks.size ?? 0,
+      creatures: this.world?.creatures.length ?? 0,
       quality: this.qualityKey,
     };
   }

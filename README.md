@@ -11,8 +11,8 @@ Built in phases; each one is playable before the next begins.
 | Phase | Scope | State |
 |---|---|---|
 | 1 | World and camera | **Done** |
-| 2 | Hotbar and basic powers | Next |
-| 3 | People and tribes | |
+| 2 | Hotbar and basic powers | **Done** |
+| 3 | People and tribes | Next |
 | 4 | More races and civilizations | |
 | 5 | Creatures, disasters, history | |
 | 6 | Guided intro and sandbox polish | |
@@ -20,6 +20,16 @@ Built in phases; each one is playable before the next begins.
 | 8 | Citizen basics | |
 | 9 | War | |
 | 10 | Divine mode, expeditions, music, polish | |
+
+### Phase 2 adds
+
+- **Hotbar and power browser:** nine slots on keys 1–9, every power listed by group (P), any power can be put on any slot. Brush size with `[` and `]`; right-click or Esc puts a power down.
+- **Shape:** raise, lower and flatten land. New land takes the climate of its height, gets a biome and grows plants over the following seasons; lowered land floods into lakes and seas.
+- **Weather:** rain storms that put out fires, speed regrowth and slowly turn dry land green; lightning that kills what it hits and starts forest fires.
+- **Fire:** spreads through dry, dense plants, leaves scorched ground, and grows back over about a year.
+- **Life:** people (each with a name), sheep, deer and wolves. They wander, flock, flee and hunt; animals breed; all grow old and die. Hover one to see who it is.
+- **Smite:** a shaft of light that ends every living thing under it.
+- Creatures, fires, storms and regrowth are saved with the world.
 
 ### Phase 1 includes
 

@@ -278,6 +278,12 @@ export class TerrainData {
       for (let k = 0; k < 3; k++) out[k] = mix(out[k], c.snow[k] - n2 * 0.05, snow);
     }
 
+    // Scorched ground after a fire: charcoal, broken by ash.
+    if (w.surface[i] & Surface.BURNT) {
+      const ash = smoothstep(0.55, 0.8, n2);
+      for (let k = 0; k < 3; k++) out[k] = mix(out[k] * 0.25 + 0.06, 0.42, ash * 0.5);
+    }
+
     // Damp sand right at the waterline.
     if (h < 0.6 && b !== Biome.SNOW && b !== Biome.SWAMP) {
       const wet = 1 - smoothstep(0.1, 0.6, h);
