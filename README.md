@@ -21,6 +21,17 @@ Built in phases; each one is playable before the next begins.
 | 9 | War | |
 | 10 | Divine mode, expeditions, music, polish | |
 
+### Realistic look
+
+The world is drawn to look real rather than painted:
+
+- **Light and sky:** a physically based sky (Rayleigh and Mie scattering) that also lights every surface through an environment map, physically based materials, a filmic tone curve, distance haze, and only a light finish (faint vignette and grain, a little bloom on lava and sun glints).
+- **Ground:** photo textures for grass, rock, sand, snow and dirt, blended per cell from the biome, slope, snowline, fields, trodden ground and fire scars. Rock is mapped from three sides so cliffs do not smear, the photos' normal maps add small bumps, and meadows vary between drier and lusher patches.
+- **Water:** colour absorbed with depth, moving waves, the sky reflected more at grazing angles, the sun's glint and a thin surf line.
+- **Clouds:** soft, lit from above and grey underneath.
+- **Trees and rocks:** oaks, ashes, pines, twisted swamp trees, dead trees and bushes grown with ez-tree, with photo bark and leaves; boulders from photo scans. Further out, each tree is a card drawn from its own model, so the forest reads the same at every distance, and the cards cast tree-shaped shadows.
+- People, animals and houses keep their current models for now.
+
 ### Phase 3 adds
 
 - **Tribes form on their own:** people placed near each other make camp around a campfire, under a name of their own. Wanderers who come near a settlement join it.
@@ -47,9 +58,9 @@ Built in phases; each one is playable before the next begins.
 
 - **World creation:** random from a seed, seed plus sliders (land, mountains, climate), or a blank ocean. Four sizes from 256 to 768 cells across.
 - **Flat map ringed by ocean** with the six biome families: grassland and forest, mountains and hills, desert and badlands, snow/tundra/ice, swamp, and volcanoes with lava. Inland lakes are told apart from the open sea.
-- **Stylized painted look:** banded toon lighting with brushy band edges and real sun shadows (clouds cast them too), eroded terrain with baked ambient occlusion, soft biome blends, painted water with shore foam, sky and drifting clouds.
-- **Plants:** downloaded CC0 tree, rock, grass and flower models close to the camera (swaying in the wind, grass tinted by the ground under it), lighter stand-in trees further out.
-- **Post-processing:** bloom on lava, a painterly colour grade, vignette and a gentle tilt-shift blur close in. Graphics quality (Low, Medium, High) in Settings.
+- **Look:** real sun shadows, eroded terrain with baked ambient occlusion, soft biome blends, water, sky and drifting clouds (now drawn realistically; see above).
+- **Plants:** tree, rock, grass and flower models close to the camera (swaying in the wind, grass tinted by the ground under it), lighter cards further out.
+- **Post-processing:** bloom, tone mapping and a light finish. Graphics quality (Low, Medium, High) in Settings.
 - **God camera:** pan, zoom toward the cursor, rotate, tilt, minimap.
 - **Chunk streaming with level of detail:** the map is split into 32-cell chunks that load, unload and change detail with distance; plants appear only up close.
 - **Inspect and debug overlays:** hover any cell for biome, elevation, temperature, moisture and growth; overlays for biomes, elevation, temperature and moisture; F3 for render stats.
@@ -95,11 +106,16 @@ src/io/       Save slots (IndexedDB) and file export/import
 assets/       Downloaded models, repacked (see CREDITS.md)
 tools/        bake-creatures: turns rigged FBX models into assets/creatures.json
               pack-buildings: assembles village buildings from kit pieces into assets/buildings.gltf.json
+              bake-trees: grows the trees with ez-tree in headless Chromium and exports them as a GLB
+              pack-nature: packs those trees, the boulders and the ground cover into assets/nature.gltf.json
+              pack-ground: packs the ground photo textures into assets/ground.json
 vendor/       three.js
 tests/        Simulation tests
 ```
 
 The village buildings are assembled ahead of time: `tools/pack-buildings/pack.mjs` places the Medieval Village kit's 2 m wall, corner, door, window, roof and chimney pieces on its grid to make each house, joins the pieces per material, drops the normal maps and shrinks the textures, and writes them into one embedded glTF file. `tools/pack-buildings/view.html` shows them side by side.
+
+The trees are grown ahead of time: `tools/bake-trees/bake.cjs` opens `bake.html` in headless Chromium, grows each tree listed in `specs.json` with ez-tree (fewer, larger leaf cards than its presets, about 2,000 triangles a tree) and exports them as a GLB. `tools/pack-nature/pack.mjs` adds three Poly Haven boulders (simplified to a few hundred triangles, keeping their colour and normal maps) and the grass, ferns and flowers from the old pack, and writes `assets/nature.gltf.json`. `tools/pack-ground/pack.mjs` evens out the large blotches in the ground photos, so their tiling is hard to see, and writes them with their normal maps and mean colours into `assets/ground.json`.
 
 The creature models are baked ahead of time: `tools/bake-creatures` loads each rigged FBX model in headless Chromium with three.js, keeps the clips listed in `specs.json` (adding a walk cycle for animals that lack one), and writes each model's mesh, bone weights and every frame's bone matrices (as half floats) into `assets/creatures.json`. The game draws each model as one instanced mesh, skinned on the GPU from those matrices.
 

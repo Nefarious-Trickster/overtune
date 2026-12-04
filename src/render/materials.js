@@ -1,6 +1,7 @@
-// Painted toon materials built on three.js's MeshToonMaterial, so they get real
-// sun shadows, fog and instancing for free. Each patch adds a painterly touch:
-// band edges that wobble like brush strokes, a grain in the colour, and wind.
+// Physically based materials built on three.js's MeshStandardMaterial, so they
+// get real sun shadows, sky reflections, fog and instancing for free. Each
+// patch can add wind sway, a little colour variation across the land, and
+// per-material shader changes (see the extra option).
 import * as THREE from 'three';
 import { sharedUniforms } from './shaders.js';
 
@@ -23,21 +24,6 @@ const NOISE = /* glsl */ `
   }
 `;
 
-/** Replaces three's gradient lookup: soft bands whose edges follow gBrush. */
-const GRADIENT = /* glsl */ `
-  float gBrush = 0.5;
-  uniform float uBandSoft;
-  vec3 getGradientIrradiance(vec3 normal, vec3 lightDirection) {
-    float ndl = dot(normal, lightDirection);
-    float w = (gBrush - 0.5) * 0.2;
-    float s = uBandSoft;
-    float lit = smoothstep(-0.06 + w, -0.06 + w + 0.14 * s, ndl) * 0.6
-              + smoothstep(0.34 + w, 0.34 + w + 0.12 * s, ndl) * 0.27
-              + smoothstep(0.74 + w, 0.74 + w + 0.08 * s, ndl) * 0.13;
-    return vec3(lit);
-  }
-`;
-
 const WIND = /* glsl */ `
   #ifdef USE_INSTANCING
     vec3 gOrigin = vec3(instanceMatrix[3]);
@@ -51,15 +37,13 @@ const WIND = /* glsl */ `
   transformed.z += gSway * gBend * 0.55;
 `;
 
-/** A soft ramp texture is not needed: lighting bands are computed in GRADIENT. */
 function patch(material, opts = {}) {
-  const { wind = 0, windBase = 0.3, brushScale = 0.6, grain = 0.08, bandSoft = 1, extra = null } = opts;
+  const { wind = 0, windBase = 0.3, brushScale = 0.6, grain = 0, extra = null } = opts;
   material.userData.patch = opts;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = sharedUniforms.uTime;
     shader.uniforms.uWind = { value: wind };
     shader.uniforms.uWindBase = { value: windBase };
-    shader.uniforms.uBandSoft = { value: bandSoft };
     material.userData.shader = shader;
 
     shader.vertexShader = shader.vertexShader
@@ -84,21 +68,20 @@ function patch(material, opts = {}) {
         uniform float uTime;
         varying vec3 vGWorld;
         ${NOISE}`)
-      .replace('#include <gradientmap_pars_fragment>', GRADIENT)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        gBrush = gFbm(vGWorld.xz * ${brushScale.toFixed(3)} + vGWorld.y * 0.15);
+      .replace('#include <color_fragment>', grain <= 0 ? '#include <color_fragment>' : `#include <color_fragment>
+        float gBrush = gFbm(vGWorld.xz * ${brushScale.toFixed(3)} + vGWorld.y * 0.15);
         float gGrain = gNoise(vGWorld.xz * 2.1 + vGWorld.y * 1.3) - 0.5;
         diffuseColor.rgb *= 1.0 + gGrain * ${grain.toFixed(3)} + (gBrush - 0.5) * ${(grain * 1.4).toFixed(3)};`);
 
     if (extra) extra(shader);
   };
-  material.customProgramCacheKey = () => `genesis:${wind}:${brushScale}:${grain}:${bandSoft}:${opts.key ?? ''}`;
+  material.customProgramCacheKey = () => `genesis:${wind}:${brushScale}:${grain}:${opts.key ?? ''}`;
   return material;
 }
 
-/** A plain painted toon material. */
-export function toonMaterial(params = {}, opts = {}) {
-  return patch(new THREE.MeshToonMaterial(params), opts);
+/** A lit, physically based material: rough and non-metallic unless told otherwise. */
+export function litMaterial(params = {}, opts = {}) {
+  return patch(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...params }), opts);
 }
 
 /**

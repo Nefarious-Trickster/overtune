@@ -10,6 +10,7 @@ import { GodCamera } from './godCamera.js';
 import { buildOverlayTexture } from './overlays.js';
 import { Flora } from './flora.js';
 import { loadNatureAssets } from './assets.js';
+import { buildImpostors } from './impostors.js';
 import { PostStack } from './post.js';
 import { COLORS } from './palette.js';
 import { CreatureView, loadCreatureModels } from './life.js';
@@ -37,22 +38,22 @@ export class WorldView {
   constructor(canvas) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.5, 6000);
-    this.sky = new Sky(this.scene);
+    this.sky = new Sky(this.scene, this.renderer);
     this.scene.fog = new THREE.FogExp2(0xffffff, 0.002);
     this.scene.fog.color = sharedUniforms.uFogColor.value;
 
     // The sun casts real shadows from a box that follows the camera.
-    this.sun = new THREE.DirectionalLight(new THREE.Color(COLORS.sun), 2.35);
+    this.sun = new THREE.DirectionalLight(new THREE.Color(COLORS.sun), 3.0);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
     this.scene.add(this.sun, this.sun.target);
-    this.hemi = new THREE.HemisphereLight(new THREE.Color(COLORS.hemiSky), new THREE.Color(COLORS.hemiGround), 4.3);
+    this.hemi = new THREE.HemisphereLight(new THREE.Color(COLORS.hemiSky), new THREE.Color(COLORS.hemiGround), 0.35);
     this.scene.add(this.hemi);
 
     this.hemiBase = this.hemi.intensity;
@@ -67,6 +68,13 @@ export class WorldView {
     this.mapDirty = false;
     this.assets = null;
     loadNatureAssets().then((a) => {
+      if (a) {
+        try {
+          a.impostors = buildImpostors(this.renderer, a);
+        } catch (e) {
+          console.warn('Tree cards could not be drawn; using simple shapes.', e);
+        }
+      }
       this.assets = a;
       if (a && this.flora) this.flora.setAssets(a);
     });
@@ -296,7 +304,6 @@ export class WorldView {
     this.hemi.intensity = this.hemiBase + this.effects.flash * 9;
     // Tilt-shift reads as a miniature world close in; fade it out far away.
     const dist = this.controls.cur.dist;
-    this.post.setTilt(0.6 * (1 - THREE.MathUtils.smoothstep(dist, 60, 400)) * Math.min(1, this.controls.cur.pitch / 0.9));
   }
 
   render() {

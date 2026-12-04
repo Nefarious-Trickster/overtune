@@ -1,5 +1,5 @@
-// Shared toon lighting for every material, so terrain, plants and clouds all
-// read as one painted picture. Lighting is banded with soft, noisy band edges.
+// Uniforms and GLSL shared by the custom shaders (water, clouds): the sun, sky
+// and haze, kept in step with the lights and fog of the lit materials.
 import * as THREE from 'three';
 import { COLORS } from './palette.js';
 
@@ -43,20 +43,6 @@ export const GLSL_LIGHT = /* glsl */ `
   uniform vec3 uFogColor;
   uniform float uFogDensity;
   uniform vec3 uCamPos;
-
-  // Banded toon light. brush (0..1) wobbles the band edges like paint strokes.
-  vec3 toonLight(vec3 albedo, vec3 n, float brush) {
-    float ndl = dot(n, uSunDir);
-    float wob = (brush - 0.5) * 0.16;
-    float lit = smoothstep(-0.02 + wob, 0.1 + wob, ndl) * 0.62
-              + smoothstep(0.42 + wob, 0.52 + wob, ndl) * 0.28
-              + smoothstep(0.8 + wob, 0.86 + wob, ndl) * 0.1;
-    vec3 hemi = mix(uHemiGround, uHemiSky, n.y * 0.5 + 0.5);
-    // Shadow side leans cool and blue, as a painter would mix it.
-    vec3 shade = albedo * hemi * 0.52;
-    vec3 light = albedo * uSunColor * (0.42 + lit * 0.78);
-    return mix(shade + albedo * vec3(0.03, 0.04, 0.09), light, lit * 0.85 + 0.15);
-  }
 
   // Matches three's FogExp2, which the lit materials use.
   vec3 applyFog(vec3 c, vec3 worldPos) {

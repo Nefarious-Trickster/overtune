@@ -1,9 +1,9 @@
 // Loads the downloaded models (see CREDITS.md) and prepares them for instancing:
-// each model becomes a list of parts (geometry + painted toon material),
+// each model becomes a list of parts (geometry + lit material),
 // scaled to world size and standing on y = 0.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { toonMaterial, depthMaterialFor } from './materials.js';
+import { litMaterial, depthMaterialFor } from './materials.js';
 
 /** Height in world units each model family is scaled to. */
 const TARGET_HEIGHT = {
@@ -49,32 +49,28 @@ function makeMaterial(src, cache) {
   const leafy = /Leaves|Leaf|Flower/i.test(src.name);
   const tinted = TINTED.test(src.name);
   const gain = tinted ? 1.15 / Math.max(0.08, meanLuminance(src.map)) : 1;
-  const m = toonMaterial(
+  const m = litMaterial(
     {
       map: src.map ?? null,
       alphaTest: leafy || /Grass|Plant|Fern|Clover/i.test(src.name) ? 0.42 : 0,
       side: leafy || tinted ? THREE.DoubleSide : THREE.FrontSide,
-      color: tinted ? new THREE.Color(1, 1, 1) : src.color.clone().multiplyScalar(1.12),
+      color: tinted ? new THREE.Color(1, 1, 1) : src.color.clone(),
+      normalMap: tinted ? null : src.normalMap ?? null,
+      roughness: leafy ? 0.75 : 0.92,
     },
     {
       key: `model:${key}`,
       wind: leafy ? 0.028 : tinted ? 0.09 : 0,
       windBase: tinted && !leafy ? 0.0 : 0.6,
       brushScale: 1.1,
-      grain: 0.05,
+      grain: 0,
       extra: tinted
         ? (shader) => {
             // Keep the texture's light and dark, take the hue from the instance tint.
             shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
               diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * ${gain.toFixed(3)});`);
           }
-        : /Bark/i.test(src.name)
-          ? (shader) => {
-              // Calmer, greyer bark so trunks do not shout over the canopy.
-              shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-                diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.3) * vec3(0.92, 0.86, 0.8);`);
-            }
-          : null,
+        : null,
     },
   );
   m.name = key;
@@ -140,6 +136,8 @@ export function loadNatureAssets(url = 'assets/nature.gltf.json') {
           if (/Leaves|Leaf/i.test(o.material.name)) rounder(g);
           parts.push({ geometry: g, material: mat });
         });
+        // Normal maps need tangents; leave them out where the mesh has no UVs.
+        for (const p of parts) if (p.material.normalMap && !p.geometry.attributes.uv) p.material.normalMap = null;
         // Stand on y = 0 and scale to the family's height.
         const box = new THREE.Box3();
         for (const p of parts) {

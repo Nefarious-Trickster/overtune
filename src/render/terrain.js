@@ -4,8 +4,9 @@
 // per-pixel normal texture so every detail level shades the same.
 import * as THREE from 'three';
 import { srgbToLinear } from './palette.js';
-import { toonMaterial } from './materials.js';
+import { litMaterial } from './materials.js';
 import { sharedUniforms } from './shaders.js';
+import { loadGroundTextures } from './ground.js';
 
 export const CHUNK = 32;
 /** Grid spacing per level of detail, in cells. */
@@ -44,14 +45,26 @@ export class Terrain {
       uOverlayMix: { value: 0 },
       uLavaA: { value: new THREE.Color('#ff4a12') },
       uLavaB: { value: new THREE.Color('#ffc35a') },
+      uSplat: { value: data.splatTexture },
+      uGroundOn: { value: 0 },
+      uGroundDiff: { value: null },
+      uGroundNor: { value: null },
+      uGroundMean: { value: [1, 2, 3, 4, 5].map(() => new THREE.Vector3(0.5, 0.5, 0.5)) },
     };
+    loadGroundTextures().then((g) => {
+      if (!g) return;
+      u.uGroundDiff.value = g.diff;
+      u.uGroundNor.value = g.nor;
+      u.uGroundMean.value = g.means;
+      u.uGroundOn.value = 1;
+    });
     const u = this.uniforms;
-    this.material = toonMaterial(
+    this.material = litMaterial(
       { vertexColors: true, side: THREE.DoubleSide },
       {
         key: 'terrain',
         brushScale: 0.42,
-        grain: 0.07,
+        grain: 0,
         extra: (shader) => {
           Object.assign(shader.uniforms, u, { uTime: sharedUniforms.uTime });
           shader.vertexShader = shader.vertexShader
@@ -68,14 +81,101 @@ export class Terrain {
               uniform float uOverlayMix;
               uniform vec3 uLavaA;
               uniform vec3 uLavaB;
-              varying float vGlow;`)
-            .replace('#include <normal_fragment_begin>', `
-              float faceDirection = 1.0;
+              uniform sampler2D uSplat;
+              uniform float uGroundOn;
+              uniform highp sampler2DArray uGroundDiff;
+              uniform highp sampler2DArray uGroundNor;
+              uniform vec3 uGroundMean[5];
+              varying float vGlow;
+
+              // Scale of each ground layer: world units per repeat.
+              const float G_TILE[5] = float[5](4.5, 7.0, 3.5, 6.0, 3.0);
+
+              vec3 gDetail(int k, vec3 c) {
+                vec3 m = uGroundMean[k];
+                float lc = dot(c, vec3(0.2126, 0.7152, 0.0722));
+                float lm = dot(m, vec3(0.2126, 0.7152, 0.0722));
+                // Mostly the photo's light and shade, a little of its hue.
+                vec3 d = mix(vec3(lc / lm), c / m, 0.6);
+                return pow(d, vec3(1.25));
+              }
+
+              vec2 gRot(vec2 p, float a) {
+                float c = cos(a), s = sin(a);
+                return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+              }`)
+            .replace('#include <color_fragment>', `#include <color_fragment>
               vec2 gUv = (vGWorld.xz + 0.5) / uWorldSize;
               vec3 gN = texture2D(uNormalTex, clamp(gUv, 0.0, 1.0)).xyz * 2.0 - 1.0;
-              // A faint ripple of brush texture in the light.
-              gN.xz += (vec2(gNoise(vGWorld.xz * 1.3), gNoise(vGWorld.zx * 1.3 + 7.0)) - 0.5) * 0.12;
-              vec3 normal = normalize((viewMatrix * vec4(normalize(gN), 0.0)).xyz);
+              gN = normalize(gN);
+              vec4 gW = vec4(0.0);
+              float gGrass = 0.0;
+              vec2 gDN = vec2(0.0);
+              float gRough = 0.95;
+              if (uGroundOn > 0.5) {
+                gW = texture2D(uSplat, clamp(gUv, 0.0, 1.0));
+                // Break up the edges between layers.
+                float gBreak = gFbm(vGWorld.xz * 0.35);
+                gW = clamp(gW + (gBreak - 0.5) * 0.35 * gW * (1.0 - gW) * 4.0, 0.0, 1.0);
+                gGrass = max(0.0, 1.0 - gW.x - gW.y - gW.z - gW.w);
+                float gSum = gGrass + gW.x + gW.y + gW.z + gW.w + 1e-4;
+                gW /= gSum;
+                gGrass /= gSum;
+                vec2 p = vGWorld.xz;
+                // Two scales of the same photo, faded by a slow noise, hide the repeat.
+                float gMac = smoothstep(0.3, 0.7, gNoise(p * 0.025 + 3.0));
+                vec3 gCol = vec3(0.0);
+                if (gGrass > 0.01) {
+                  vec2 q = p / G_TILE[0];
+                  vec3 a = texture(uGroundDiff, vec3(q, 0.0)).rgb;
+                  vec3 b = texture(uGroundDiff, vec3(gRot(q, 1.1) * 0.43 + 0.3, 0.0)).rgb;
+                  gCol += gDetail(0, mix(a, b, gMac)) * gGrass;
+                  gDN += (texture(uGroundNor, vec3(q, 0.0)).xy * 2.0 - 1.0) * gGrass;
+                }
+                if (gW.x > 0.01) {
+                  // Rock is mapped from three sides so cliffs do not smear.
+                  vec3 bw = pow(abs(gN), vec3(4.0));
+                  bw /= bw.x + bw.y + bw.z;
+                  vec3 P = vGWorld / G_TILE[1];
+                  vec3 r = texture(uGroundDiff, vec3(P.zy, 1.0)).rgb * bw.x
+                         + texture(uGroundDiff, vec3(P.xz, 1.0)).rgb * bw.y
+                         + texture(uGroundDiff, vec3(P.xy, 1.0)).rgb * bw.z;
+                  gCol += gDetail(1, r) * gW.x;
+                  gDN += (texture(uGroundNor, vec3(P.xz, 1.0)).xy * 2.0 - 1.0) * gW.x * bw.y * 1.6;
+                }
+                if (gW.y > 0.01) {
+                  vec2 q = p / G_TILE[2];
+                  gCol += gDetail(2, texture(uGroundDiff, vec3(q, 2.0)).rgb) * gW.y;
+                  gDN += (texture(uGroundNor, vec3(q, 2.0)).xy * 2.0 - 1.0) * gW.y;
+                }
+                if (gW.z > 0.01) {
+                  vec2 q = p / G_TILE[3];
+                  gCol += gDetail(3, texture(uGroundDiff, vec3(q, 3.0)).rgb) * gW.z;
+                  gDN += (texture(uGroundNor, vec3(q, 3.0)).xy * 2.0 - 1.0) * gW.z * 0.6;
+                }
+                if (gW.w > 0.01) {
+                  vec2 q = p / G_TILE[4];
+                  vec3 a = texture(uGroundDiff, vec3(q, 4.0)).rgb;
+                  vec3 b = texture(uGroundDiff, vec3(gRot(q, 2.3) * 0.5 + 0.7, 4.0)).rgb;
+                  gCol += gDetail(4, mix(a, b, gMac)) * gW.w;
+                  gDN += (texture(uGroundNor, vec3(q, 4.0)).xy * 2.0 - 1.0) * gW.w;
+                }
+                diffuseColor.rgb *= clamp(gCol, 0.0, 3.0);
+                // Meadows are never one green: drier, yellower patches and lusher, darker ones.
+                float gDry = gFbm(p * 0.018 + 11.0);
+                float gLush = gFbm(p * 0.07 - 4.0);
+                vec3 gVar = mix(vec3(0.82, 0.9, 0.78), vec3(1.12, 1.04, 0.84), smoothstep(0.3, 0.75, gDry));
+                gVar *= 0.9 + gLush * 0.2;
+                diffuseColor.rgb *= mix(vec3(1.0), gVar, gGrass + gW.w * 0.5);
+                gRough = 0.96 * gGrass + 0.82 * gW.x + 0.9 * gW.y + 0.6 * gW.z + 0.95 * gW.w;
+              }`)
+            .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+              roughnessFactor = gRough;`)
+            .replace('#include <normal_fragment_begin>', `
+              float faceDirection = 1.0;
+              // Small bumps from the ground photos' normal maps.
+              vec3 gNd = normalize(vec3(gN.x + gDN.x * 0.55, gN.y, gN.z - gDN.y * 0.55));
+              vec3 normal = normalize((viewMatrix * vec4(gNd, 0.0)).xyz);
               vec3 nonPerturbedNormal = normal;`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
               if (uOverlayMix > 0.0) {

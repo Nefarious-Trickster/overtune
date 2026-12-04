@@ -1,20 +1,20 @@
-// Painted colour palette. Colours are sRGB hex; shaders light them in linear space.
+// Natural colour palette. Colours are sRGB hex; shaders light them in linear space.
 import { Biome } from '../sim/biomes.js';
 
 /** Base and variant colour per biome; terrain mottles between the two. */
 export const BIOME_COLORS = {
-  [Biome.WATER]: ['#c7b78a', '#b9a87d'],
-  [Biome.BEACH]: ['#e6d49d', '#d8c189'],
-  [Biome.GRASSLAND]: ['#93b04f', '#aebb5c'],
-  [Biome.FOREST]: ['#4c7834', '#3c6431'],
-  [Biome.HILLS]: ['#8d9a58', '#7c844d'],
-  [Biome.MOUNTAIN]: ['#80776b', '#6d665e'],
-  [Biome.DESERT]: ['#e3c47b', '#d6ae66'],
-  [Biome.BADLANDS]: ['#c2703f', '#9f5236'],
-  [Biome.TUNDRA]: ['#9da586', '#8a9278'],
-  [Biome.SNOW]: ['#eef3f7', '#d9e4ee'],
-  [Biome.SWAMP]: ['#5e6b3a', '#4a5634'],
-  [Biome.VOLCANO]: ['#4b413c', '#38312e'],
+  [Biome.WATER]: ['#9c8c66', '#8d7f5d'],
+  [Biome.BEACH]: ['#cbb68a', '#bca679'],
+  [Biome.GRASSLAND]: ['#5b6d34', '#6b783f'],
+  [Biome.FOREST]: ['#4a5c2c', '#3f4f27'],
+  [Biome.HILLS]: ['#6b7442', '#5f673c'],
+  [Biome.MOUNTAIN]: ['#78726a', '#666159'],
+  [Biome.DESERT]: ['#cfae74', '#c19c62'],
+  [Biome.BADLANDS]: ['#a8673f', '#8c5136'],
+  [Biome.TUNDRA]: ['#87896e', '#787c63'],
+  [Biome.SNOW]: ['#eef2f6', '#dde5ed'],
+  [Biome.SWAMP]: ['#4f5730', '#434a2b'],
+  [Biome.VOLCANO]: ['#3e3734', '#2f2a28'],
 };
 
 /** Flat colours for the biome overlay and legend: clearer than the painted ones. */
@@ -34,22 +34,22 @@ export const BIOME_OVERLAY = {
 };
 
 export const COLORS = {
-  rock: '#7b7369',
-  rockDark: '#5f5953',
+  rock: '#7d776f',
+  rockDark: '#57534e',
   snow: '#f3f6f9',
   lava: '#ff6a1c',
   lavaHot: '#ffd36a',
-  seabedDeep: '#2c4650',
-  waterShallow: '#58c3c0',
-  waterMid: '#2b7f9e',
-  waterDeep: '#173f66',
-  foam: '#f4fbff',
-  skyZenith: '#3d6fb0',
-  skyHorizon: '#d9e3df',
-  skyGround: '#8c9a86',
-  sun: '#fff1d6',
-  hemiSky: '#bcd3ea',
-  hemiGround: '#6b6a52',
+  seabedDeep: '#1d2f36',
+  waterShallow: '#3f8f86',
+  waterMid: '#1d5f6e',
+  waterDeep: '#0d2c3f',
+  foam: '#e8eff2',
+  skyZenith: '#4f7fb8',
+  skyHorizon: '#c4d1dc',
+  skyGround: '#7d8676',
+  sun: '#fff4e2',
+  hemiSky: '#b9cde2',
+  hemiGround: '#5d5a48',
 };
 
 /** Parse '#rrggbb' to [r, g, b] in 0..1 sRGB. */

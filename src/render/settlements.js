@@ -1,12 +1,12 @@
 // Camps and villages on the land: hide tents around a campfire, then timber
 // and stone houses from the Medieval Village kit (see CREDITS.md). Houses
 // rise wall by wall as they are built; abandoned ones stand roofless and
-// broken. Far away, simple painted blocks stand in for them. Names float
+// broken. Far away, simple blocks stand in for them. Names float
 // over each settlement, and chimneys smoke.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { toonMaterial } from './materials.js';
+import { litMaterial } from './materials.js';
 import { BUILDINGS, Tier, bannerOf } from '../sim/settlements.js';
 import { hash2 } from '../sim/rng.js';
 
@@ -107,8 +107,8 @@ function materialsFor(src) {
     side: THREE.DoubleSide,
   };
   const opts = { brushScale: 1.4, grain: 0.05 };
-  const material = toonMaterial(params, { ...opts, key: `bld:${src.name}` });
-  const clipped = toonMaterial(params, { ...opts, key: `bld-clip:${src.name}`, extra: clipPatch });
+  const material = litMaterial(params, { ...opts, key: `bld:${src.name}` });
+  const clipped = litMaterial(params, { ...opts, key: `bld-clip:${src.name}`, extra: clipPatch });
   return { material, clipped };
 }
 
@@ -200,7 +200,7 @@ function lumberGeometry() {
   return mergeGeometries(parts);
 }
 
-/** A painted block with a pitched roof, for buildings far away. */
+/** A plain block with a pitched roof, for buildings far away. */
 function blockGeometry([w, d, wall, roof, stone]) {
   const parts = [];
   const body = new THREE.BoxGeometry(w, wall, d);
@@ -293,7 +293,7 @@ export class SettlementView {
     this.dirty = true;
     this.timer = 0;
     this.shadows = true;
-    const simple = toonMaterial({ vertexColors: true }, { key: 'settle-simple', brushScale: 1.2, grain: 0.06 });
+    const simple = litMaterial({ vertexColors: true }, { key: 'settle-simple', brushScale: 1.2, grain: 0.06 });
     this.simple = simple;
     this.tents = new Batch(tentGeometry(), simple);
     this.hearths = new Batch(hearthGeometry(), simple);

@@ -1,4 +1,4 @@
-// Per-cell render data derived from the world: painted colour, glow and normals.
+// Per-cell render data derived from the world: colour, ground layers, glow and normals.
 // Computed once per world (and per edited region in later phases); terrain chunks
 // at every level of detail sample from it, so lighting matches across chunk seams.
 import { Biome, SNOWLINE_HEIGHT } from '../sim/biomes.js';
@@ -55,6 +55,14 @@ export class TerrainData {
     this.normalTexture.magFilter = THREE.LinearFilter;
     this.normalTexture.minFilter = THREE.LinearFilter;
     this.normalTexture.flipY = false;
+    /** Ground layer weights per cell, 0..255: rock, sand, snow, dirt (grass is what is left). */
+    this.splat = new Uint8Array(n * 4);
+    this.splatTexture = new THREE.DataTexture(this.splat, world.width, world.depth, THREE.RGBAFormat, THREE.UnsignedByteType);
+    this.splatTexture.magFilter = THREE.LinearFilter;
+    this.splatTexture.minFilter = THREE.LinearFilter;
+    this.splatTexture.flipY = false;
+    /** Layer weights of the cell cellColor last looked at. */
+    this.layers = [0, 0, 0, 0];
     this.update(0, 0, world.width, world.depth);
   }
 
@@ -121,6 +129,8 @@ export class TerrainData {
     const pw = px1 - px0;
     const tmp = new Float32Array(pw * (pz1 - pz0) * 3);
     const tmpGlow = new Float32Array(pw * (pz1 - pz0));
+    const tmpLayer = new Float32Array(pw * (pz1 - pz0) * 4);
+    const L = this.layers;
     const rgb = [0, 0, 0];
     for (let z = pz0; z < pz1; z++) {
       for (let x = px0; x < px1; x++) {
@@ -130,6 +140,10 @@ export class TerrainData {
         tmp[k * 3 + 1] = rgb[1];
         tmp[k * 3 + 2] = rgb[2];
         tmpGlow[k] = g;
+        tmpLayer[k * 4] = L[0];
+        tmpLayer[k * 4 + 1] = L[1];
+        tmpLayer[k * 4 + 2] = L[2];
+        tmpLayer[k * 4 + 3] = L[3];
       }
     }
     // Soft 3x3 blur: biome borders read as brush blends, not pixel steps.
@@ -137,6 +151,7 @@ export class TerrainData {
     for (let z = z0; z < z1; z++) {
       for (let x = x0; x < x1; x++) {
         let r = 0, gg = 0, b = 0, gl = 0, wsum = 0;
+        let l0 = 0, l1 = 0, l2 = 0, l3 = 0;
         for (let dz = -1; dz <= 1; dz++) {
           const zz = z + dz;
           if (zz < pz0 || zz >= pz1) continue;
@@ -149,6 +164,10 @@ export class TerrainData {
             gg += tmp[k * 3 + 1] * wt;
             b += tmp[k * 3 + 2] * wt;
             gl += tmpGlow[k] * wt;
+            l0 += tmpLayer[k * 4] * wt;
+            l1 += tmpLayer[k * 4 + 1] * wt;
+            l2 += tmpLayer[k * 4 + 2] * wt;
+            l3 += tmpLayer[k * 4 + 3] * wt;
             wsum += wt;
           }
         }
@@ -158,6 +177,11 @@ export class TerrainData {
         raw[k * 3 + 2] = b / wsum;
         const own = tmpGlow[(z - pz0) * pw + (x - px0)];
         rawGlow[k] = Math.max(own, gl / wsum);
+        const j = (z * W + x) * 4;
+        this.splat[j] = Math.round((l0 / wsum) * 255);
+        this.splat[j + 1] = Math.round((l1 / wsum) * 255);
+        this.splat[j + 2] = Math.round((l2 / wsum) * 255);
+        this.splat[j + 3] = Math.round((l3 / wsum) * 255);
       }
     }
     for (let z = z0; z < z1; z++) {
@@ -173,6 +197,7 @@ export class TerrainData {
       }
     }
     this.normalTexture.needsUpdate = true;
+    this.splatTexture.needsUpdate = true;
   }
 
   /** Ambient occlusion from the heightmap: how much sky each cell can see. */
@@ -245,8 +270,15 @@ export class TerrainData {
     const slope = 1 - ny;
     const n1 = this.noise(x / 9, z / 9) * 0.5 + 0.5;
     const n2 = this.noise(x / 2.7 + 50, z / 2.7) * 0.5 + 0.5;
+    // Ground layers: rock, sand, snow, dirt; grass fills the rest.
+    const L = this.layers;
+    L[0] = 0;
+    L[1] = 0;
+    L[2] = 0;
+    L[3] = 0;
 
     if (w.surface[i] & Surface.LAVA) {
+      L[0] = 1;
       const hot = smoothstep(0.35, 0.9, n2);
       out[0] = mix(c.lava[0], c.lavaHot[0], hot);
       out[1] = mix(c.lava[1], c.lavaHot[1], hot);
@@ -259,12 +291,48 @@ export class TerrainData {
       const [sand] = this.biomeRgb[Biome.WATER];
       const d = smoothstep(0, 16, -h);
       for (let k = 0; k < 3; k++) out[k] = mix(sand[k], c.seabedDeep[k], d);
+      L[1] = 1 - d * 0.5;
+      L[3] = d * 0.5;
       return 0;
     }
 
     const [base, variant] = this.biomeRgb[b];
     const v = smoothstep(0.25, 0.75, n1);
     for (let k = 0; k < 3; k++) out[k] = mix(base[k], variant[k], v);
+    // What the ground is made of, before slope, snow and people change it.
+    switch (b) {
+      case Biome.BEACH:
+      case Biome.DESERT:
+        L[1] = 1;
+        break;
+      case Biome.BADLANDS:
+        L[0] = 0.45;
+        L[3] = 0.55;
+        break;
+      case Biome.MOUNTAIN:
+        L[0] = 0.55 + n2 * 0.25;
+        L[3] = 0.2;
+        break;
+      case Biome.VOLCANO:
+        L[0] = 0.85;
+        L[3] = 0.15;
+        break;
+      case Biome.TUNDRA:
+        L[3] = 0.35 + n1 * 0.3;
+        L[0] = 0.1;
+        break;
+      case Biome.SWAMP:
+        L[3] = 0.45;
+        break;
+      case Biome.FOREST:
+        L[3] = 0.3 + smoothstep(0.4, 0.8, n2) * 0.3;
+        break;
+      case Biome.HILLS:
+        L[0] = smoothstep(0.55, 0.85, n2) * 0.35;
+        break;
+      default:
+        L[3] = smoothstep(0.6, 0.9, n2) * 0.25;
+    }
 
     if (b === Biome.BADLANDS) {
       // Banded strata.
@@ -278,6 +346,9 @@ export class TerrainData {
     if (rockMix > 0 && b !== Biome.SNOW) {
       const rock = b === Biome.VOLCANO ? c.rockDark : c.rock;
       for (let k = 0; k < 3; k++) out[k] = mix(out[k], mix(rock[k], c.rockDark[k], n2 * 0.5), rockMix);
+      L[0] = mix(L[0], 1, rockMix);
+      L[1] *= 1 - rockMix;
+      L[3] *= 1 - rockMix;
     }
 
     // Snow on high peaks and in the cold.
@@ -288,6 +359,8 @@ export class TerrainData {
     if (b === Biome.VOLCANO) snow = 0;
     if (snow > 0) {
       for (let k = 0; k < 3; k++) out[k] = mix(out[k], c.snow[k] - n2 * 0.05, snow);
+      for (let k = 0; k < 4; k++) L[k] *= 1 - snow;
+      L[2] = snow;
     }
 
     // Ground after a fire: black charcoal broken by pale ash, weathering to
@@ -301,6 +374,10 @@ export class TerrainData {
         out[k] = mix(out[k], EARTH[k] * (0.85 + n2 * 0.3), earth * 0.85);
         out[k] = mix(out[k], mix(0.07 + n1 * 0.04, 0.4, ash), black);
       }
+      const bare = Math.max(earth * 0.85, black);
+      L[1] *= 1 - bare;
+      L[2] *= 1 - bare;
+      L[3] = mix(L[3], 1 - L[0], bare);
     }
 
     // Tilled fields in stripes that follow the farming year, and trodden
@@ -311,9 +388,16 @@ export class TerrainData {
       const [a, b2] = FIELD_COLOURS[season];
       const stripe = z % 2 ? 1 : 0;
       for (let k = 0; k < 3; k++) out[k] = mix(a[k], b2[k], stripe) * (0.94 + n2 * 0.12);
+      const furrow = season === 1 || season === 2 ? 0.35 : 0.85;
+      L[0] = 0;
+      L[1] = 0;
+      L[2] *= 0.5;
+      L[3] = furrow * (1 - L[2]);
     } else if (sf & Surface.BUILT) {
       const worn = 0.55 + n2 * 0.25;
       for (let k = 0; k < 3; k++) out[k] = mix(out[k], TRODDEN[k] * (0.9 + n1 * 0.2), worn);
+      L[1] *= 1 - worn;
+      L[3] = mix(L[3], 1 - L[0] - L[2], worn);
     }
 
     // Damp sand right at the waterline.
@@ -321,6 +405,10 @@ export class TerrainData {
       const wet = 1 - smoothstep(0.1, 0.6, h);
       const sand = this.biomeRgb[Biome.BEACH][0];
       for (let k = 0; k < 3; k++) out[k] = mix(out[k], sand[k] * 0.9, wet * 0.6);
+      const s2 = wet * 0.8;
+      L[0] *= 1 - s2;
+      L[3] *= 1 - s2;
+      L[1] = mix(L[1], 1 - L[2], s2);
     }
     return 0;
   }

@@ -1,0 +1,92 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Bake trees</title>
+<style>body{margin:0;background:#9bb}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.min.js","three/addons/":"../../vendor/addons/","ez-tree":"/ez/build/ez-tree.es.js"}}</script>
+</head><body>
+<script type="module">
+// Grows trees with ez-tree (MIT, Daniel Greenheck) from specs.json, shows them
+// in a row and exports them as one glTF (window.exportAll). The bake script
+// serves ez-tree at /ez/; see tools/bake-trees/bake.cjs.
+import * as THREE from 'three';
+import { Tree } from 'ez-tree';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+const specs = await (await fetch('specs.json')).json();
+const presets = {};
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(innerWidth, innerHeight);
+r.shadowMap.enabled = true;
+document.body.append(r.domElement);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xdfefff, 0x6a5a40, 1.2));
+const sun = new THREE.DirectionalLight(0xfff1d8, 2.4);
+sun.position.set(20, 40, 25);
+scene.add(sun);
+
+function deepMerge(a, b) {
+  for (const [k, v] of Object.entries(b)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && a[k] && typeof a[k] === 'object') deepMerge(a[k], v);
+    else a[k] = v;
+  }
+  return a;
+}
+
+const out = new THREE.Group();
+const stats = [];
+for (const spec of specs) {
+  const t = new Tree();
+  if (spec.preset) t.loadPreset(spec.preset);
+  deepMerge(t.options, spec.options ?? {});
+  t.generate();
+  const g = new THREE.Group();
+  g.name = spec.name;
+  const bark = t.branchesMesh.clone();
+  bark.name = spec.name + '_bark';
+  bark.material = t.branchesMesh.material.clone();
+  bark.material.name = 'Bark_' + (spec.bark ?? t.options.bark.type);
+  g.add(bark);
+  let tris = bark.geometry.index ? bark.geometry.index.count / 3 : bark.geometry.attributes.position.count / 3;
+  if (!spec.leafless && t.leavesMesh.geometry.attributes.position?.count) {
+    const leaves = t.leavesMesh.clone();
+    leaves.name = spec.name + '_leaves';
+    leaves.material = t.leavesMesh.material.clone();
+    leaves.material.name = 'Leaves_' + (spec.leaf ?? t.options.leaves.type);
+    g.add(leaves);
+    tris += leaves.geometry.index ? leaves.geometry.index.count / 3 : leaves.geometry.attributes.position.count / 3;
+  }
+  const box = new THREE.Box3().setFromObject(g);
+  stats.push({ name: spec.name, tris, h: +(box.max.y - box.min.y).toFixed(1), w: +(box.max.x - box.min.x).toFixed(1) });
+  out.add(g);
+}
+// Let the bark and leaf images finish decoding.
+await new Promise((res) => setTimeout(res, 1500));
+
+// Preview: each tree scaled to the same height, in a row.
+const show = out.clone(true);
+const step = 2.6;
+const COLS = 6;
+const rows = Math.ceil(show.children.length / COLS);
+show.children.forEach((g, k) => {
+  const b = new THREE.Box3().setFromObject(g);
+  const s = 2.5 / (b.max.y - b.min.y);
+  g.scale.setScalar(s);
+  const row = Math.floor(k / COLS);
+  g.position.set(((k % COLS) - (COLS - 1) / 2) * step, -b.min.y * s + (rows - 1 - row) * 2.9, 0);
+});
+scene.add(show);
+const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 500);
+cam.position.set(0, rows * 1.45, rows * 6.5 + 3);
+cam.lookAt(0, rows * 1.45, 0);
+scene.background = new THREE.Color(0x9fb4bf);
+r.render(scene, cam);
+
+window.stats = stats;
+window.exportAll = async () => {
+  const gltf = await new GLTFExporter().parseAsync(out, { binary: true, onlyVisible: false });
+  const bytes = new Uint8Array(gltf);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+window.ready = true;
+</script></body></html>

@@ -8,7 +8,7 @@ import { DAYS_PER_YEAR } from '../sim/simulation.js';
 import { Biome, SNOWLINE_HEIGHT } from '../sim/biomes.js';
 import { Surface } from '../sim/world.js';
 import { hash2, seedFrom } from '../sim/rng.js';
-import { toonMaterial, depthMaterialFor } from './materials.js';
+import { litMaterial, depthMaterialFor } from './materials.js';
 import { CHUNK } from './terrain.js';
 
 // ---------------------------------------------------------------- geometry helpers
@@ -85,15 +85,15 @@ function blob(radius, detail = 1) {
   return g;
 }
 
-const TRUNK = '#6b4a32';
-const TRUNK_DARK = '#4e3a2c';
+const TRUNK = '#5a4636';
+const TRUNK_DARK = '#43362b';
 
 function makeTypes() {
   const T = {};
   T.broadleaf = merge([
     solid(at(new THREE.CylinderGeometry(0.08, 0.13, 0.8, 6), 0, 0.4, 0), TRUNK),
-    shaded(at(blob(0.62), 0, 1.12, 0, 1, 0.86, 1), '#355f23', '#5f8a33', 0.6, 1.6),
-    shaded(at(blob(0.42, 0), 0.28, 1.42, 0.12), '#3d6a28', '#6a963c', 1.1, 1.85),
+    shaded(at(blob(0.62), 0, 1.12, 0, 1, 0.86, 1), '#2b4420', '#47612e', 0.6, 1.6),
+    shaded(at(blob(0.42, 0), 0.28, 1.42, 0.12), '#304a22', '#4f6a32', 1.1, 1.85),
   ]);
   const pineCones = (snow) => {
     const parts = [solid(at(new THREE.CylinderGeometry(0.06, 0.1, 0.6, 5), 0, 0.3, 0), TRUNK_DARK)];
@@ -105,11 +105,11 @@ function makeTypes() {
     for (const [r, h, y] of tiers) {
       const g = at(new THREE.ConeGeometry(r, h, 7), 0, y, 0);
       if (snow) {
-        const dark = new THREE.Color('#2f5136');
+        const dark = new THREE.Color('#24382a');
         const white = new THREE.Color('#eef4f7');
         paint(g, (c, x, yy) => c.copy(dark).lerp(white, yy > y + h * 0.05 ? 0.85 : 0.08));
       } else {
-        shaded(g, '#2c5a33', '#4f8a40', y - h / 2, y + h / 2);
+        shaded(g, '#22392a', '#36553a', y - h / 2, y + h / 2);
       }
       parts.push(g);
     }
@@ -118,8 +118,8 @@ function makeTypes() {
   T.pine = pineCones(false);
   T.snowpine = pineCones(true);
   T.swamptree = merge([
-    solid(at(new THREE.CylinderGeometry(0.07, 0.16, 1.2, 6), 0, 0.6, 0), '#4d4433'),
-    shaded(at(blob(0.7), 0, 1.25, 0, 1.15, 0.5, 1.15), '#3c4a29', '#6f7f3c', 1.0, 1.5),
+    solid(at(new THREE.CylinderGeometry(0.07, 0.16, 1.2, 6), 0, 0.6, 0), '#4a4236'),
+    shaded(at(blob(0.7), 0, 1.25, 0, 1.15, 0.5, 1.15), '#353f26', '#56623a', 1.0, 1.5),
   ]);
   T.deadtree = merge([
     solid(at(new THREE.CylinderGeometry(0.04, 0.09, 1.2, 5), 0, 0.6, 0), '#5d5249'),
@@ -138,8 +138,8 @@ function makeTypes() {
   rock.translate(0, 0.12, 0);
   const rockFlat = rock; // already non-indexed, so normals come out flat
   rockFlat.computeVertexNormals();
-  T.rock = merge([shaded(rockFlat, '#6a645d', '#a29a8e', -0.1, 0.35)]);
-  T.bush = merge([shaded(at(blob(0.3), 0, 0.22, 0, 1.2, 0.8, 1.2), '#3e6a2c', '#7fae48', 0, 0.45)]);
+  T.rock = merge([shaded(rockFlat, '#5d5852', '#8a847b', -0.1, 0.35)]);
+  T.bush = merge([shaded(at(blob(0.3), 0, 0.22, 0, 1.2, 0.8, 1.2), '#34502a', '#5a7a3a', 0, 0.45)]);
   return T;
 }
 
@@ -202,12 +202,12 @@ const MODELS = {
 
 /** Leaf colours (sRGB) per kind: [base, variant]. */
 const LEAF = {
-  broadleaf: ['#6aa83a', '#93c248'],
-  broadleafWarm: ['#5f9d33', '#83b83c'],
-  pine: ['#3f7d3c', '#5b9444'],
-  snowpine: ['#d7e5ea', '#b8ccd3'],
-  swamptree: ['#6f7d36', '#87903f'],
-  bush: ['#5f9c38', '#86b545'],
+  broadleaf: ['#4f6c2b', '#647f37'],
+  broadleafWarm: ['#5b6f2a', '#728537'],
+  pine: ['#2e4a2b', '#3d5934'],
+  snowpine: ['#c9d6da', '#aebfc4'],
+  swamptree: ['#535e2b', '#666f38'],
+  bush: ['#4b672c', '#5d7a36'],
 };
 
 const seedCache = new WeakMap();
@@ -374,7 +374,7 @@ let FAR = null;
 function farTypes() {
   if (!FAR) {
     const geos = makeTypes();
-    const material = toonMaterial({ vertexColors: true }, { key: 'far-plants', wind: 0.035, windBase: 0.5, brushScale: 1.2 });
+    const material = litMaterial({ vertexColors: true }, { key: 'far-plants', wind: 0.035, windBase: 0.5, brushScale: 1.2 });
     material.userData.depth = depthMaterialFor(material);
     FAR = { geos, material };
   }
@@ -425,16 +425,48 @@ const _rgb = [0, 0, 0];
 function rockTint(it, data, out) {
   data.colorAt(it.x, it.z, _rgb);
   out.setRGB(_rgb[0], _rgb[1], _rgb[2], THREE.SRGBColorSpace);
-  const v = 0.95 + it.r * 0.2;
-  return out.lerp(_c2.setRGB(v, v, v), 0.55).multiplyScalar(1.15);
+  const v = 0.9 + it.r * 0.2;
+  return out.lerp(_c2.setRGB(v, v, v), 0.8);
+}
+
+/** Middle-distance trees: cards drawn from the close-up models (impostors.js). */
+function buildCards(byKind, imp, shadows, group) {
+  for (const [kind, list] of Object.entries(byKind)) {
+    const geos = imp.kinds[kind === 'snag' ? 'deadtree' : kind];
+    if (!geos) continue;
+    delete byKind[kind];
+    const split = geos.map(() => []);
+    for (const it of list) split[Math.floor(it.v * geos.length) % geos.length].push(it);
+    split.forEach((sub, n) => {
+      if (!sub.length) return;
+      const mesh = new THREE.InstancedMesh(geos[n], imp.material, sub.length);
+      sub.forEach((it, k) => {
+        compose(it, it.s, 0);
+        mesh.setMatrixAt(k, _m);
+        // The card already has the leaf colour; vary it as leafTint does, and char it.
+        if (kind === 'snag') _c.copy(SNAG).multiplyScalar(2.2 + it.r * 0.6);
+        else if (kind === 'deadtree') _c.setRGB(1, 1, 1).multiplyScalar(0.9 + it.r * 0.2);
+        else {
+          leafTint({ ...it, char: 0 }, _c);
+          const base = _c2.set(LEAF[kind === 'broadleaf' && it.t > 0.62 ? 'broadleafWarm' : kind]?.[0] ?? LEAF.bush[0]);
+          _c.setRGB(_c.r / base.r, _c.g / base.g, _c.b / base.b);
+        }
+        if (it.char) _c.lerp(_c2.setRGB(0.25, 0.18, 0.12), Math.min(1, it.char * 1.3));
+        mesh.setColorAt(k, _c);
+      });
+      finish(mesh, imp.material, shadows);
+      group.add(mesh);
+    });
+  }
 }
 
 /** Stand-in plants for the middle distance. */
-function buildFar(items, shadows, data) {
+function buildFar(items, shadows, data, impostors) {
   const { geos, material } = farTypes();
   const byKind = {};
   for (const it of items) (byKind[it.kind] ??= []).push(it);
   const group = new THREE.Group();
+  if (impostors) buildCards(byKind, impostors, shadows, group);
   for (const [kind, list] of Object.entries(byKind)) {
     const mesh = new THREE.InstancedMesh(geos[kind === 'snag' ? 'deadtree' : kind], material, list.length);
     const scale = kind === 'rock' || kind === 'bush' || kind === 'cactus' ? 1 : 1.3;
@@ -491,7 +523,7 @@ function buildNear(items, assets, shadows, data) {
       group.add(mesh);
     }
   }
-  if (farLeft.length) group.add(buildFar(farLeft, shadows, data));
+  if (farLeft.length) group.add(buildFar(farLeft, shadows, data, assets.impostors));
   return group;
 }
 
@@ -545,8 +577,8 @@ function disposeGroup(g) {
 /** Distances (3D, from the camera) for each tier, by quality. */
 export const FLORA_TIERS = {
   low: { near: 0, far: 130, cover: 0, coverDensity: 0 },
-  medium: { near: 42, far: 150, cover: 30, coverDensity: 0.4 },
-  high: { near: 62, far: 170, cover: 42, coverDensity: 0.65 },
+  medium: { near: 34, far: 150, cover: 30, coverDensity: 0.4 },
+  high: { near: 50, far: 170, cover: 42, coverDensity: 0.65 },
 };
 
 export class Flora {
@@ -568,9 +600,9 @@ export class Flora {
 
   setAssets(assets) {
     this.assets = assets;
-    // Rebuild near chunks with the real models.
+    // Rebuild with the real models, and the far cards drawn from them.
     for (const c of this.chunks.values()) {
-      if (c.tier === 'near') c.tier = 'stale';
+      c.tier = 'stale';
       disposeGroup(c.coverGroup);
       c.coverGroup = null;
     }
@@ -634,7 +666,7 @@ export class Flora {
         }
         c.items ??= placePlants(this.world, this.data, w.cx * CHUNK, w.cz * CHUNK, CHUNK);
         disposeGroup(c.plants);
-        c.plants = w.tier === 'near' ? buildNear(c.items, this.assets, this.shadows, this.data) : buildFar(c.items, this.shadows, this.data);
+        c.plants = w.tier === 'near' ? buildNear(c.items, this.assets, this.shadows, this.data) : buildFar(c.items, this.shadows, this.data, this.assets?.impostors);
         this.group.add(c.plants);
         c.tier = w.tier;
         builds++;

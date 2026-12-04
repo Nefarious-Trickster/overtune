@@ -4,7 +4,7 @@
 // skins each instance from its own frame, so hundreds of people and animals
 // walk, graze, work and fall for the cost of a few draw calls.
 import * as THREE from 'three';
-import { toonMaterial } from './materials.js';
+import { litMaterial } from './materials.js';
 import { DAYS_PER_YEAR } from '../sim/simulation.js';
 
 // ---------------------------------------------------------------- palette
@@ -107,7 +107,7 @@ function skinShader(shader) {
 
 function makeMaterials(texture) {
   const palette = PALETTE.map((c) => new THREE.Vector3(c.r, c.g, c.b));
-  const material = toonMaterial(
+  const material = litMaterial(
     { vertexColors: true },
     {
       key: 'creature',

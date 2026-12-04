@@ -183,7 +183,7 @@ $('new-form').addEventListener('submit', async (e) => {
   showLoading(params.mode === 'blank' ? 'Filling the sea' : 'Shaping the world');
   try {
     const world = await generate(resolveParams(params), setLoading);
-    setLoading(1, 'Painting the land');
+    setLoading(1, 'Laying the ground');
     await nextFrame();
     startGame(world, { slotId: null, isNew: true });
   } catch (err) {
@@ -314,7 +314,7 @@ async function loadFromSlot(id) {
   setLoading(0.4, 'Reading the chronicle');
   try {
     const { world, meta } = await saves.loadSlot(id);
-    setLoading(0.9, 'Painting the land');
+    setLoading(0.9, 'Laying the ground');
     await nextFrame();
     startGame(world, { slotId: meta.id, slotName: meta.name, camera: meta.extra?.camera });
     toast(`Loaded “${meta.name}”`);

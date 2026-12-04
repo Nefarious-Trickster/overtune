@@ -1,7 +1,7 @@
 // Visual effects for the powers: the brush ring, lightning, fire and smoke,
 // rain storms, and puffs where things appear or die. They only read the world.
 import * as THREE from 'three';
-import { toonMaterial } from './materials.js';
+import { litMaterial } from './materials.js';
 import { FireView } from './fire.js';
 import { hash2 } from '../sim/rng.js';
 
@@ -103,7 +103,7 @@ export class Effects {
     this.drops.frustumCulled = false;
     this.stormClouds = new THREE.InstancedMesh(
       new THREE.IcosahedronGeometry(1, 2),
-      toonMaterial({ color: 0x6d7380, transparent: true, opacity: 0.93 }, { key: 'storm', brushScale: 0.2, grain: 0.05 }),
+      litMaterial({ color: 0x6d7380, transparent: true, opacity: 0.93 }, { key: 'storm', brushScale: 0.2, grain: 0.05 }),
       800,
     );
     this.stormClouds.count = 0;
