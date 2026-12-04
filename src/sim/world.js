@@ -2,7 +2,7 @@
 // It holds plain typed arrays so it can be copied to a worker, saved to a file,
 // or later moved to another engine without touching any rendering code.
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 const MAGIC = 0x53534e47; // "GNSS" little-endian
 
 /** Per-cell surface flags. */
@@ -10,18 +10,28 @@ export const Surface = Object.freeze({
   LAVA: 1,
   /** Water cut off from the open sea. */
   LAKE: 2,
-  /** Scorched by fire; fades as plants grow back. */
+  /** Old saves only: scorched by fire. Version 2 keeps this in the scorch layer. */
   BURNT: 4,
 });
 
-/** Names of the per-cell arrays and their types, in save order. */
+/**
+ * Names of the per-cell arrays and their types, in save order, with the save
+ * version that added each and the value a cell starts with.
+ */
 const LAYERS = [
   ['height', Float32Array],
   ['biome', Uint8Array],
   ['temperature', Uint8Array],
   ['moisture', Uint8Array],
+  /** Living plants: how much grows here (0..255). */
   ['flora', Uint8Array],
   ['surface', Uint8Array],
+  /** How grown the trees are: 0 a seedling, 255 full size. */
+  ['maturity', Uint8Array, 2, 255],
+  /** Standing dead trees, left by fire, that fall and rot over the years. */
+  ['snags', Uint8Array, 2],
+  /** Ash and charring on the ground, fading as plants return. */
+  ['scorch', Uint8Array, 2],
 ];
 
 export const WORLD_SIZES = [
@@ -40,7 +50,10 @@ export class World {
     this.width = width;
     this.depth = depth;
     const n = width * depth;
-    for (const [name, Type] of LAYERS) this[name] = new Type(n);
+    for (const [name, Type, , fill] of LAYERS) {
+      this[name] = new Type(n);
+      if (fill) this[name].fill(fill);
+    }
     /** The settings the world was created with. */
     this.params = {};
     this.name = 'Unnamed World';
@@ -207,7 +220,8 @@ export class World {
     const pad = (n) => (n + 3) & ~3;
     let off = 12 + pad(metaLen);
     const n = meta.width * meta.depth;
-    for (const [name, Type] of LAYERS) {
+    for (const [name, Type, since = 1] of LAYERS) {
+      if (since > version) continue; // not in this save: keep the default
       const len = n * Type.BYTES_PER_ELEMENT;
       if (off + len > u8.byteLength) throw new Error('This world file is damaged or incomplete.');
       // Copy so the layer owns an aligned buffer.
@@ -215,6 +229,15 @@ export class World {
       copy.set(u8.subarray(off, off + len));
       w[name] = new Type(copy.buffer);
       off += pad(len);
+    }
+    if (version < 2) {
+      // Version 1 marked burnt ground with a flag.
+      for (let i = 0; i < n; i++) {
+        if (w.surface[i] & Surface.BURNT) {
+          w.scorch[i] = 150;
+          w.surface[i] &= ~Surface.BURNT;
+        }
+      }
     }
     return w;
   }

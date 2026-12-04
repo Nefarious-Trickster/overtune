@@ -35,12 +35,16 @@ export function reclassify(world, i) {
     const f = naturalFlora(world, i, b);
     if (b === Biome.WATER) {
       world.flora[i] = 0;
+      world.snags[i] = 0;
+      world.scorch[i] = 0;
       world.regrow.delete(i);
       world.fires.delete(i);
     } else {
-      // New land starts bare and grows in over the following seasons.
+      // New land starts bare and grows in over the following seasons; trees
+      // on land just risen from the sea start as seedlings.
+      if (old === Biome.WATER) world.maturity[i] = 0;
       world.flora[i] = Math.min(world.flora[i], Math.round(f * 0.15));
-      if (f > world.flora[i]) world.regrow.set(i, f);
+      if (f > world.flora[i] || world.maturity[i] < 255) world.regrow.set(i, Math.max(f, world.flora[i]));
     }
   }
   if (h > SNOWLINE_HEIGHT && world.flora[i]) world.flora[i] = 0;

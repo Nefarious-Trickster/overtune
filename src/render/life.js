@@ -349,8 +349,11 @@ export class CreatureView {
     this.corpses.push({ c: { ...c }, cause, t: 0, from: t ? { clip: t.clip, time: t.time } : null, spin: Math.random() < 0.5 ? 1 : -1 });
   }
 
-  update(dt) {
+  /** Pose and place every creature; those far from the camera are left out. */
+  update(dt, camPos = null) {
     if (!this.models) return;
+    // Past this they are a pixel or two: not worth skinning.
+    const far2 = 230 * 230 - (camPos ? camPos.y * camPos.y : 0);
     for (const b of Object.values(this.batches)) b.begin();
     const seen = new Set();
     const m = new THREE.Matrix4();
@@ -363,6 +366,10 @@ export class CreatureView {
     const step = Math.min(dt, 0.1);
 
     for (const c of this.world.creatures) {
+      if (camPos && (c.x - camPos.x) ** 2 + (c.z - camPos.z) ** 2 > far2) {
+        seen.add(c.id);
+        continue;
+      }
       const name = modelNameFor(c);
       const batch = this.batch(name);
       if (!batch) continue;

@@ -2,6 +2,7 @@
 // rain storms, and puffs where things appear or die. They only read the world.
 import * as THREE from 'three';
 import { toonMaterial } from './materials.js';
+import { FireView } from './fire.js';
 import { hash2 } from '../sim/rng.js';
 
 const hot = (r, g, b) => new THREE.Color(r, g, b);
@@ -89,20 +90,8 @@ export class Effects {
 
     this.puffGeo = new THREE.IcosahedronGeometry(1, 1);
 
-    // Fire: flickering flame cones and rising smoke.
-    const flameGeo = new THREE.ConeGeometry(0.22, 0.7, 6).translate(0, 0.35, 0);
-    this.flames = new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), 2000);
-    this.flames.setColorAt(0, new THREE.Color());
-    this.flames.count = 0;
-    this.flames.frustumCulled = false;
-    this.smoke = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(0.35, 1),
-      toonMaterial({ color: 0xa49d94, transparent: true, opacity: 0.3, depthWrite: false }, { key: 'smoke', grain: 0.02 }),
-      1500,
-    );
-    this.smoke.count = 0;
-    this.smoke.frustumCulled = false;
-    this.scene.add(this.flames, this.smoke);
+    // Fire: flames, sparks, smoke and glow (fire.js).
+    this.fire = new FireView(view);
 
     // Rain: falling streaks under dark storm clouds.
     this.drops = new THREE.InstancedMesh(
@@ -207,53 +196,9 @@ export class Effects {
     this.flash = Math.max(0, this.flash - dt * 3.5);
 
     if (view.world) {
-      this.updateFire(view.world, time);
+      this.fire.update(view.world, time, dt);
       this.updateRain(view.world, time);
     }
-  }
-
-  updateFire(world, time) {
-    const { m, q, p, s, c } = this;
-    const W = world.width;
-    const heightAt = (x, z) => this.view.data.heightAt(x, z);
-    let n = 0;
-    let k = 0;
-    const cam = this.view.camera.position;
-    for (const [i, heat] of world.fires) {
-      if (n >= this.flames.instanceMatrix.count) break;
-      const x = i % W;
-      const z = (i - x) / W;
-      if ((x - cam.x) ** 2 + (z - cam.z) ** 2 > 260 * 260) continue;
-      const fl = world.flora[i] / 255;
-      for (let j = 0; j < 2 && n < this.flames.instanceMatrix.count; j++) {
-        const h1 = hash2(x * 3 + j, z, 77);
-        const h2 = hash2(x, z * 3 + j, 91);
-        const fx = x + (h1 - 0.5) * 0.8;
-        const fz = z + (h2 - 0.5) * 0.8;
-        const flick = 0.75 + 0.25 * Math.sin(time * (9 + h1 * 6) + h2 * 20);
-        const size = (0.6 + heat * 0.9) * (0.5 + fl * 1.3) * (0.8 + h2 * 0.5);
-        p.set(fx, heightAt(fx, fz) + (fl > 0.4 ? 0.8 : 0), fz);
-        q.setFromAxisAngle(_up, h1 * 6);
-        s.set(size * 0.9, size * flick * 1.6, size * 0.9);
-        this.flames.setMatrixAt(n, m.compose(p, q, s));
-        c.setRGB(2.6 + h1, 0.75 + h2 * 0.9, 0.12);
-        this.flames.setColorAt(n, c);
-        n++;
-      }
-      if (k < this.smoke.instanceMatrix.count && hash2(x, z, 5) < 0.5) {
-        const rise = (time * 0.9 + hash2(x, z, 9) * 4) % 4;
-        p.set(x + rise * 0.5, heightAt(x, z) + 2 + rise * 2, z + rise * 0.25);
-        // Puffs swell as they rise, then thin away to nothing.
-        s.setScalar(Math.sin((rise / 4) * Math.PI) * (0.9 + rise * 0.5));
-        q.identity();
-        this.smoke.setMatrixAt(k++, m.compose(p, q, s));
-      }
-    }
-    this.flames.count = n;
-    this.smoke.count = k;
-    this.flames.instanceMatrix.needsUpdate = true;
-    if (this.flames.instanceColor) this.flames.instanceColor.needsUpdate = true;
-    this.smoke.instanceMatrix.needsUpdate = true;
   }
 
   updateRain(world, time) {
@@ -305,9 +250,9 @@ export class Effects {
     for (const p of this.puffs) this.scene.remove(p.mesh);
     this.bolts = [];
     this.puffs = [];
-    this.flames.count = this.smoke.count = this.drops.count = this.stormClouds.count = 0;
+    this.drops.count = this.stormClouds.count = 0;
+    this.fire.clear();
     this.ring.hide();
   }
 }
 
-const _up = new THREE.Vector3(0, 1, 0);

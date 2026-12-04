@@ -26,8 +26,9 @@ Built in phases; each one is playable before the next begins.
 - **Hotbar and power browser:** nine slots on keys 1–9, every power listed by group (P), any power can be put on any slot. Brush size with `[` and `]`; right-click or Esc puts a power down.
 - **Shape:** raise, lower and flatten land. New land takes the climate of its height, gets a biome and grows plants over the following seasons; lowered land floods into lakes and seas.
 - **Weather:** rain storms that put out fires, speed regrowth and slowly turn dry land green; lightning that kills what it hits and starts forest fires.
-- **Fire:** spreads through dry, dense plants, leaves scorched ground, and grows back over about a year.
-- **Life:** people (each with a name), sheep, deer and wolves. They wander, flock, flee and hunt; animals breed; all grow old and die. Hover one to see who it is.
+- **Wildfire:** a fire catches in the undergrowth, climbs into the crowns and creeps on over weeks of game time, faster downwind, uphill and through dry, thick forest. Each tree chars and burns for about a fortnight, and fire leaves black ash and standing charred trees. Flames, sparks, smoke and a glow on the land show it close up.
+- **Regrowth over years:** the ash weathers to bare earth and back to green; grass returns in the first year; seedlings come up beside the dead trees and take about a dozen years to grow to full size; the dead trees fall after a few years.
+- **Life:** people (each with a name), sheep, deer and wolves, as rigged, animated models: they walk, run, graze, work and rest, and when they die they fall and lie a while. People vary in build, skin, hair and clothing. They wander, flock, flee and hunt; animals breed; all grow old and die. Hover one to see who it is.
 - **Smite:** a shaft of light that ends every living thing under it.
 - Creatures, fires, storms and regrowth are saved with the world.
 
@@ -77,12 +78,16 @@ The simulation never imports rendering code, so its logic could later move to a 
 
 ```
 src/sim/      World state, generation, biome rules, clock (pure JS, runs in Node)
-src/render/   three.js view: terrain chunks, water, sky, plants, camera, overlays
+src/render/   three.js view: terrain chunks, water, sky, plants, creatures, fire, camera, overlays
 src/ui/       Menus, HUD, minimap
 src/io/       Save slots (IndexedDB) and file export/import
+assets/       Downloaded models, repacked (see CREDITS.md)
+tools/        bake-creatures: turns rigged FBX models into assets/creatures.json
 vendor/       three.js
 tests/        Simulation tests
 ```
+
+The creature models are baked ahead of time: `tools/bake-creatures` loads each rigged FBX model in headless Chromium with three.js, keeps the clips listed in `specs.json` (adding a walk cycle for animals that lack one), and writes each model's mesh, bone weights and every frame's bone matrices (as half floats) into `assets/creatures.json`. The game draws each model as one instanced mesh, skinned on the GPU from those matrices.
 
 ## Tests
 

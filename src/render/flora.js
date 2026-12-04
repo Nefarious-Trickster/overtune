@@ -177,7 +177,15 @@ function choose(biome, t, h, r) {
 }
 
 const SCALE = { broadleaf: [0.8, 1.25], pine: [0.8, 1.3], snowpine: [0.75, 1.2], swamptree: [0.85, 1.2],
-  deadtree: [0.7, 1.1], cactus: [0.7, 1.15], rock: [0.5, 1.6], bush: [0.7, 1.3] };
+  deadtree: [0.7, 1.1], cactus: [0.7, 1.15], rock: [0.5, 1.6], bush: [0.7, 1.3], snag: [0.75, 1.1] };
+
+/** Kinds that grow from seedlings, and that a fire leaves standing dead. */
+const TREES = new Set(['broadleaf', 'pine', 'snowpine', 'swamptree']);
+
+/** How big a tree of this maturity (0..255) stands, as a share of full size. */
+export function growthScale(maturity) {
+  return 0.1 + 0.9 * (maturity / 255) ** 0.85;
+}
 
 /** Downloaded models for each kind. */
 const MODELS = {
@@ -186,6 +194,7 @@ const MODELS = {
   snowpine: ['Pine_1', 'Pine_2', 'Pine_3', 'Pine_5'],
   swamptree: ['TwistedTree_1', 'TwistedTree_3'],
   deadtree: ['DeadTree_1', 'DeadTree_2', 'DeadTree_3'],
+  snag: ['DeadTree_1', 'DeadTree_2', 'DeadTree_3'],
   rock: ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'],
   bush: ['Bush_Common', 'Bush_Common', 'Bush_Common_Flowers'],
 };
@@ -210,14 +219,19 @@ function worldSeed(world) {
   return seed;
 }
 
-/** Deterministic plant positions for one chunk. */
-function placePlants(world, data, x0, z0, size) {
-  const seed = worldSeed(world);
+/**
+ * The plants of one cell, deterministic for the cell's state. At most one
+ * living plant, plus a standing dead tree where a fire has been.
+ */
+function cellPlants(world, data, x, z, seed, items) {
   const W = world.width;
-  const items = [];
-  const x1 = Math.min(x0 + size, W - 1);
-  const z1 = Math.min(z0 + size, world.depth - 1);
-  const add = (kind, x, z, k, biome, t) => {
+  const i = z * W + x;
+  if (world.surface[i] & Surface.LAVA) return;
+  const h = world.height[i];
+  if (h <= 0.2) return;
+  const b = world.biome[i];
+  const t = world.temperature[i] / 255;
+  const add = (kind, k, extra) => {
     const r1 = hash2(x * 7 + k, z * 13 - k, seed + 11);
     const r2 = hash2(x * 3 - k, z * 5 + k, seed + 23);
     const r3 = hash2(x + k * 17, z - k * 29, seed + 37);
@@ -226,28 +240,55 @@ function placePlants(world, data, x0, z0, size) {
     const py = data.heightAt(px, pz);
     if (py < 0.15) return;
     const [s0, s1] = SCALE[kind];
-    items.push({ kind, x: px, y: py - 0.05, z: pz, s: s0 + (s1 - s0) * r3, rot: r1 * Math.PI * 2, r: r2, v: r3, biome, t });
+    items.push({ kind, x: px, y: py - 0.05, z: pz, s: s0 + (s1 - s0) * r3, rot: r1 * Math.PI * 2, r: r2, v: r3, biome: b, t, cell: i, char: 0, ...extra });
   };
+  const kind = choose(b, t, h, hash2(x, z, seed + 5));
+  const burning = world.fires.get(i);
+  // A living plant, if the cell grows enough.
+  const roll = hash2(x, z, seed);
+  if (kind && roll < (world.flora[i] / 255) * 0.95) {
+    const tree = TREES.has(kind);
+    let char = 0;
+    if (burning !== undefined) {
+      const start = world.regrow.get(i) ?? world.flora[i];
+      // Leaves brown and blacken as soon as the crown catches, and more as it burns.
+      char = Math.min(1, Math.max(0, 1 - world.flora[i] / Math.max(1, start)) * 2.2 + burning * 0.3);
+    }
+    add(kind, 0, { grow: tree ? growthScale(world.maturity[i]) : 1, char });
+  }
+  // A dead tree left by fire, close by where the living one stood.
+  if (world.snags[i] && TREES.has(kind) && hash2(x, z, seed + 3) < (world.snags[i] / 255) * 0.95) {
+    add('snag', 0, { grow: 1, dx: 0.28, burning: burning !== undefined });
+  }
+  if ((b === Biome.MOUNTAIN || b === Biome.HILLS || b === Biome.BADLANDS) && hash2(x, z, seed + 77) < 0.03) {
+    add('rock', 9, { grow: 1 });
+  }
+}
+
+/** Deterministic plant positions for one chunk. */
+function placePlants(world, data, x0, z0, size) {
+  const seed = worldSeed(world);
+  const items = [];
+  const x1 = Math.min(x0 + size, world.width - 1);
+  const z1 = Math.min(z0 + size, world.depth - 1);
   for (let z = z0; z < z1; z++) {
-    for (let x = x0; x < x1; x++) {
-      const i = z * W + x;
-      if (world.surface[i] & Surface.LAVA) continue;
-      const h = world.height[i];
-      if (h <= 0.2) continue;
-      const b = world.biome[i];
-      const f = world.flora[i] / 255;
-      const t = world.temperature[i] / 255;
-      const want = f * 0.95;
-      const count = Math.floor(want) + (hash2(x, z, seed) < want % 1 ? 1 : 0);
-      for (let k = 0; k < count; k++) {
-        const kind = choose(b, t, h, hash2(x + k * 101, z - k * 57, seed + 5));
-        if (kind) add(kind, x, z, k, b, t);
-      }
-      if ((b === Biome.MOUNTAIN || b === Biome.HILLS || b === Biome.BADLANDS) && hash2(x, z, seed + 77) < 0.03) {
-        add('rock', x, z, 9, b, t);
-      }
+    for (let x = x0; x < x1; x++) cellPlants(world, data, x, z, seed, items);
+  }
+  for (const it of items) {
+    if (it.dx) {
+      // Nudge dead trees off the spot where new growth comes up.
+      it.x += Math.cos(it.rot) * it.dx;
+      it.z += Math.sin(it.rot) * it.dx;
+      it.y = data.heightAt(it.x, it.z) - 0.05;
     }
   }
+  return items;
+}
+
+/** The plants standing in one cell (for flames to climb). */
+export function plantsInCell(world, data, x, z) {
+  const items = [];
+  cellPlants(world, data, x, z, worldSeed(world), items);
   return items;
 }
 
@@ -274,6 +315,8 @@ function placeCover(world, data, x0, z0, size, densityScale) {
       if (h <= 0.25 || world.surface[i] & Surface.LAVA) continue;
       const c = COVER[world.biome[i]];
       if (!c) continue;
+      // Grass is the first thing back after a fire, but not while the ash is fresh.
+      if (world.fires.has(i) || world.scorch[i] > 30 + hash2(x, z, seed + 9) * 140) continue;
       const want = c.density * densityScale * (1 - Math.max(0, 1 - h) * 0.6);
       const count = Math.floor(want) + (hash2(x, z, seed) < want % 1 ? 1 : 0);
       for (let k = 0; k < count; k++) {
@@ -319,6 +362,7 @@ const _c = new THREE.Color();
 const _c2 = new THREE.Color();
 
 function compose(it, scale, tiltAmount) {
+  scale *= it.grow ?? 1;
   const tilt = (it.r - 0.5) * tiltAmount;
   _e.set(tilt, it.rot, tilt * 0.5);
   _q.setFromEuler(_e);
@@ -327,13 +371,25 @@ function compose(it, scale, tiltAmount) {
   return _m.compose(_p, _q, _s);
 }
 
+const CHAR_LEAF = new THREE.Color('#3b2a1d');
+const SNAG = new THREE.Color('#38302b');
+
+/** Bark and wood: a little variety, blackened by fire. */
+function woodTint(it, out) {
+  if (it.kind === 'snag') return out.copy(SNAG).multiplyScalar(0.85 + it.r * 0.3);
+  const v = (0.9 + it.r * 0.2) * (1 - 0.72 * it.char);
+  return out.setRGB(v, v, v);
+}
+
 function leafTint(it, out) {
   let key = it.kind;
   if (key === 'broadleaf' && it.t > 0.62) key = 'broadleafWarm';
   const pair = LEAF[key] ?? LEAF.bush;
   out.set(pair[0]).lerp(_c2.set(pair[1]), it.v);
   const k = 0.9 + it.r * 0.2;
-  return out.multiplyScalar(k);
+  out.multiplyScalar(k);
+  if (it.char) out.lerp(CHAR_LEAF, Math.min(1, it.char * 1.3));
+  return out;
 }
 
 const _rgb = [0, 0, 0];
@@ -352,14 +408,15 @@ function buildFar(items, shadows, data) {
   for (const it of items) (byKind[it.kind] ??= []).push(it);
   const group = new THREE.Group();
   for (const [kind, list] of Object.entries(byKind)) {
-    const mesh = new THREE.InstancedMesh(geos[kind], material, list.length);
+    const mesh = new THREE.InstancedMesh(geos[kind === 'snag' ? 'deadtree' : kind], material, list.length);
     const scale = kind === 'rock' || kind === 'bush' || kind === 'cactus' ? 1 : 1.3;
     list.forEach((it, k) => {
-      mesh.setMatrixAt(k, compose(it, it.s * scale, kind === 'deadtree' || kind === 'rock' ? 0.3 : 0.08));
+      mesh.setMatrixAt(k, compose(it, it.s * scale, kind === 'deadtree' || kind === 'snag' || kind === 'rock' ? 0.3 : 0.08));
       if (kind === 'rock') rockTint(it, data, _c);
+      else if (kind === 'snag') _c.copy(SNAG).multiplyScalar(0.8 + it.r * 0.3);
       else {
-        const v = 0.88 + it.r * 0.24;
-        _c.setRGB(v, v, v * 1.02);
+        const v = (0.88 + it.r * 0.24) * (1 - 0.7 * it.char);
+        _c.setRGB(v, v * (1 - 0.1 * it.char), v * 1.02 * (1 - 0.2 * it.char));
       }
       mesh.setColorAt(k, _c);
     });
@@ -393,13 +450,10 @@ function buildNear(items, assets, shadows, data) {
       const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length);
       const tinted = part.material.userData.tinted;
       list.forEach((it, k) => {
-        mesh.setMatrixAt(k, compose(it, it.s, it.kind === 'rock' ? 0.3 : 0.06));
+        mesh.setMatrixAt(k, compose(it, it.s, it.kind === 'rock' ? 0.3 : it.kind === 'snag' ? 0.2 : 0.06));
         if (tinted) leafTint(it, _c);
         else if (it.kind === 'rock') rockTint(it, data, _c);
-        else {
-          const v = 0.9 + it.r * 0.2;
-          _c.setRGB(v, v, v);
-        }
+        else woodTint(it, _c);
         mesh.setColorAt(k, _c);
       });
       finish(mesh, part.material, shadows);

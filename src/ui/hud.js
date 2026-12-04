@@ -198,8 +198,15 @@ export class Hud {
       rows.push(['Elevation', `${Math.round(cell.height * METRES_PER_UNIT)} m`]);
       rows.push(['Growth', floraWord(cell.flora, biome.name)]);
       const ci = cell.z * w.width + cell.x;
-      if (w.fires.has(ci)) rows.unshift(['Fire', 'Burning']);
-      else if (cell.surface & Surface.BURNT) rows.unshift(['Fire', 'Scorched']);
+      const heat = w.fires.get(ci);
+      if (heat !== undefined) rows.unshift(['Fire', heat > 0.75 ? 'Raging' : heat > 0.35 ? 'Burning' : 'Smouldering']);
+      else if (w.scorch[ci] > 150) rows.unshift(['Ground', 'Black with ash']);
+      else if (w.scorch[ci] > 40) rows.unshift(['Ground', 'Scorched']);
+      if (w.snags[ci] > 30) rows.push(['Dead trees', w.snags[ci] > 140 ? 'Many, charred' : 'A few, charred']);
+      if (cell.flora > 40 && w.maturity[ci] < 250) {
+        const m = w.maturity[ci];
+        rows.push(['Trees', m < 50 ? 'Seedlings' : m < 130 ? 'Saplings' : 'Young trees']);
+      }
     }
     rows.push(['Temperature', `${tempToCelsius(cell.temperature)} °C`]);
     if (cell.height > 0) rows.push(['Moisture', `${Math.round(cell.moisture * 100)}%`]);

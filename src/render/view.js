@@ -281,7 +281,7 @@ export class WorldView {
     this.updateStreaming();
     this.flushChanges(dt);
     this.flora.update(this.camera.position, 2);
-    this.creatures.update(dt);
+    this.creatures.update(dt, this.camera.position);
     this.effects.update(dt, this.time);
     this.hemi.intensity = this.hemiBase + this.effects.flash * 9;
     // Tilt-shift reads as a miniature world close in; fade it out far away.

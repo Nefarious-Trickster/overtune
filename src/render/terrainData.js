@@ -23,6 +23,9 @@ function cubic(p0, p1, p2, p3, t) {
   return ((a * t + b) * t + c) * t + p1;
 }
 
+/** Bare, burnt earth (sRGB). */
+const EARTH = [0.36, 0.28, 0.2];
+
 export class TerrainData {
   constructor(world) {
     this.world = world;
@@ -278,10 +281,17 @@ export class TerrainData {
       for (let k = 0; k < 3; k++) out[k] = mix(out[k], c.snow[k] - n2 * 0.05, snow);
     }
 
-    // Scorched ground after a fire: charcoal, broken by ash.
-    if (w.surface[i] & Surface.BURNT) {
-      const ash = smoothstep(0.55, 0.8, n2);
-      for (let k = 0; k < 3; k++) out[k] = mix(out[k] * 0.25 + 0.06, 0.42, ash * 0.5);
+    // Ground after a fire: black charcoal broken by pale ash, weathering to
+    // bare brown earth and then back to green as the scorch fades.
+    const scorch = w.scorch[i] / 255;
+    if (scorch > 0) {
+      const earth = smoothstep(0, 0.28, scorch + (n1 - 0.5) * 0.12);
+      const black = smoothstep(0.4, 0.78, scorch + (n2 - 0.5) * 0.22);
+      const ash = smoothstep(0.55, 0.8, n2) * 0.5;
+      for (let k = 0; k < 3; k++) {
+        out[k] = mix(out[k], EARTH[k] * (0.85 + n2 * 0.3), earth * 0.85);
+        out[k] = mix(out[k], mix(0.07 + n1 * 0.04, 0.4, ash), black);
+      }
     }
 
     // Damp sand right at the waterline.
