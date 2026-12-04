@@ -4,6 +4,7 @@
 //   far   - light procedural stand-ins generated here
 //   cover - grass, flowers and ferns right around the camera
 import * as THREE from 'three';
+import { DAYS_PER_YEAR } from '../sim/simulation.js';
 import { Biome, SNOWLINE_HEIGHT } from '../sim/biomes.js';
 import { Surface } from '../sim/world.js';
 import { hash2, seedFrom } from '../sim/rng.js';
@@ -226,7 +227,8 @@ function worldSeed(world) {
 function cellPlants(world, data, x, z, seed, items) {
   const W = world.width;
   const i = z * W + x;
-  if (world.surface[i] & Surface.LAVA) return;
+  // Nothing wild grows on lava, in fields or under a building.
+  if (world.surface[i] & (Surface.LAVA | Surface.FIELD | Surface.BUILT)) return;
   const h = world.height[i];
   if (h <= 0.2) return;
   const b = world.biome[i];
@@ -312,7 +314,11 @@ function placeCover(world, data, x0, z0, size, densityScale) {
     for (let x = x0; x < x1; x++) {
       const i = z * W + x;
       const h = world.height[i];
-      if (h <= 0.25 || world.surface[i] & Surface.LAVA) continue;
+      if (h <= 0.25 || world.surface[i] & (Surface.LAVA | Surface.BUILT)) continue;
+      if (world.surface[i] & Surface.FIELD) {
+        crops(world, data, x, z, seed, items);
+        continue;
+      }
       const c = COVER[world.biome[i]];
       if (!c) continue;
       // Grass is the first thing back after a fire, but not while the ash is fresh.
@@ -338,6 +344,28 @@ function placeCover(world, data, x0, z0, size, densityScale) {
     }
   }
   return items;
+}
+
+/**
+ * Crops in rows: shoots in spring, tall green in summer, golden at harvest,
+ * stubble in winter. They take their colour from the painted field.
+ */
+function crops(world, data, x, z, seed, items) {
+  const season = Math.floor((world.day % DAYS_PER_YEAR) / (DAYS_PER_YEAR / 4));
+  const [model, rows, per, size] = [
+    ['Grass_Common_Short', 3, 3, 0.75],
+    ['Grass_Common_Tall', 3, 4, 1.05],
+    ['Grass_Common_Tall', 3, 4, 1.2],
+    ['Grass_Wispy_Short', 2, 2, 0.5],
+  ][season];
+  for (let r = 0; r < rows; r++) {
+    for (let k = 0; k < per; k++) {
+      const j = hash2(x * 13 + r * 5 + k, z * 7 - k, seed + 41);
+      const px = x - 0.5 + (k + 0.5) / per + (j - 0.5) * 0.12;
+      const pz = z - 0.5 + (r + 0.5) / rows;
+      items.push({ model, x: px, y: data.heightAt(px, pz) - 0.02, z: pz, s: size * (0.85 + j * 0.3), rot: j * 6.283, r: j * 0.5 });
+    }
+  }
 }
 
 // ---------------------------------------------------------------- building

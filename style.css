@@ -167,6 +167,15 @@ kbd { font: 600 12px var(--sans); background: rgba(255, 255, 255, 0.08); border:
 #power-list button em { font-style: normal; font-size: 11px; color: var(--ink-faint); margin-left: 6px; }
 canvas#view.aiming { cursor: crosshair; }
 
+/* Settlement names over the land. */
+#labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+body.at-title #labels { display: none; }
+.place { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; text-align: center; white-space: nowrap; padding: 2px 10px 3px; background: rgba(12, 13, 16, 0.55); border-radius: 6px; border-bottom: 2px solid var(--banner, #e0b040); line-height: 1.2; }
+.place b { display: block; font: 600 14px var(--serif); letter-spacing: 0.04em; color: var(--gold-hi); }
+.place small { display: block; font-size: 11px; color: var(--ink-dim); }
+.place.ruin { background: rgba(12, 13, 16, 0.35); border-bottom-color: rgba(255, 255, 255, 0.15); }
+.place.ruin b { color: var(--ink-faint); }
+
 #toasts { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 40; pointer-events: none; }
 .toast { background: var(--panel-solid); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 18px; font-size: 15px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); animation: toast-in 0.25s ease-out; }
 .toast.err { border-color: rgba(212, 102, 79, 0.6); }

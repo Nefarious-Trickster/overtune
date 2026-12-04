@@ -6,7 +6,7 @@ import { DAYS_PER_YEAR } from './simulation.js';
 
 export const SPECIES = {
   human: {
-    name: 'Human', plural: 'Humans', speed: 0.5, life: [55, 80], roam: 5, social: true,
+    name: 'Human', plural: 'Humans', speed: 0.5, chaseSpeed: 0.95, life: [55, 80], roam: 5, social: true,
     breed: 0, cap: 0, color: '#c8a26a',
   },
   sheep: {
@@ -26,7 +26,7 @@ export const SPECIES = {
 const NAMES_A = ['Al', 'Bran', 'Cor', 'Da', 'Ed', 'Fen', 'Gar', 'Hal', 'Ise', 'Jor', 'Ka', 'Lio', 'Mar', 'Ne', 'Os', 'Per', 'Ro', 'Sae', 'Tor', 'Ul', 'Ve', 'Wyn', 'Ys'];
 const NAMES_B = ['ric', 'wen', 'dra', 'mund', 'a', 'eth', 'is', 'on', 'ra', 'win', 'ga', 'ric', 'el', 'ith', 'an', 'ia', 'old', 'ra', 'ven', 'ys'];
 
-function personName(rand) {
+export function personName(rand) {
   return NAMES_A[Math.floor(rand() * NAMES_A.length)] + NAMES_B[Math.floor(rand() * NAMES_B.length)];
 }
 
@@ -190,6 +190,10 @@ export class LifeSystem {
       if (walkable(world, nx, nz)) {
         c.x = nx;
         c.z = nz;
+      } else if (c.task) {
+        // Someone on an errand waits a moment; their settlement may send them elsewhere.
+        c.task.stuck = (c.task.stuck ?? 0) + 1;
+        c.pause = 0.3;
       } else {
         this.pickTarget(world, c, sp);
       }
@@ -255,7 +259,8 @@ export class LifeSystem {
         } else if (c.state === 'chase') c.state = 'wander';
       }
       if (sp.prey) {
-        const wolf = grid.nearest(c.x, c.z, 6, (o) => o.species === 'wolf' && o.hunger > 12);
+        // Hungry wolves, and hunters close on their heels, put prey to flight.
+        const wolf = grid.nearest(c.x, c.z, 6, (o) => (o.species === 'wolf' && o.hunger > 12) || (o.species === 'human' && o.prey === c.id && (o.x - c.x) ** 2 + (o.z - c.z) ** 2 < 6));
         if (wolf) {
           c.state = 'flee';
           c.pause = 0;
@@ -270,8 +275,8 @@ export class LifeSystem {
           } else this.pickTarget(world, c, sp);
         } else if (c.state === 'flee') c.state = 'wander';
       }
-      if (sp.social && c.state === 'wander' && rand() < 0.15) {
-        // People drift toward one another.
+      if (sp.social && c.state === 'wander' && (c.home === undefined || c.home === null) && rand() < 0.15) {
+        // Wanderers drift toward one another.
         const friend = grid.nearest(c.x, c.z, 14, (o) => o !== c && o.species === c.species);
         if (friend && (friend.x - c.x) ** 2 + (friend.z - c.z) ** 2 > 9) {
           const tx = (friend.x + c.x) / 2 + (rand() - 0.5) * 2;

@@ -210,7 +210,14 @@ function chooseClip(c, t, model) {
     if (clips.run && (c.state === 'flee' || speed > RUN_STRIDE[c.species] * 0.55)) return ['run', speed / RUN_STRIDE[c.species]];
     if (c.species === 'sheep' && c.state === 'flee' && clips.hop) return ['hop', 1.3];
     const k = speed / STRIDE[c.species];
+    // Bringing home food, timber or stone.
+    if (c.carry && clips.carry) return ['carry', k];
     return [clips.walk ? 'walk' : 'idle', c.state === 'chase' ? Math.max(1.4, k) : k];
+  }
+  // At work, or resting by the fire: the settlement says which.
+  if (c.act && clips[c.act]) {
+    t.restClip = null;
+    return [c.act, 1];
   }
   // Standing still: pick something to do, and keep at it for a while.
   if (!t.restClip || t.rest > t.restFor) {
@@ -395,7 +402,7 @@ export class CreatureView {
         t.time = clip === 'walk' || clip === 'run' ? t.time : 0;
       }
       t.rate += (Math.min(2.6, Math.max(0.5, rate)) - t.rate) * Math.min(1, step * 5);
-      t.time += step * (clip === 'idle' || clip === 'graze' || clip === 'work' || clip === 'cheer' ? 1 : t.rate);
+      t.time += step * (clip === 'idle' || clip === 'graze' || clip === 'work' || clip === 'cheer' || clip === 'fight' ? 1 : t.rate);
       t.fade = Math.max(0, t.fade - step / FADE);
       t.born = Math.min(1, t.born + step * 2.5);
 

@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Buildings</title>
+<style>body{margin:0;background:#9cc}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.min.js","three/addons/":"../../vendor/addons/"}}</script>
+</head><body>
+<script type="module">
+// Test bench: every packed building in a row. ?yaw=deg&dist=m&only=name
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const r = new THREE.WebGLRenderer({ antialias: true });
+r.setSize(innerWidth, innerHeight);
+r.shadowMap.enabled = true;
+document.body.append(r.domElement);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xdfefff, 0x6a5a40, 1.3));
+const sun = new THREE.DirectionalLight(0xfff1d8, 2.4);
+sun.position.set(20, 30, 25);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40 });
+sun.shadow.mapSize.set(2048, 2048);
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ color: 0x7a9a4a }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 500);
+const yaw = ((+(q.get('yaw') ?? 30)) * Math.PI) / 180;
+const dist = +q.get('dist') || 48;
+cam.position.set(Math.sin(yaw) * dist, dist * 0.55, Math.cos(yaw) * dist);
+cam.lookAt(0, 2, 0);
+const gltf = await new GLTFLoader().loadAsync(q.get('src') ?? '../../assets/buildings.gltf.json');
+const list = [...gltf.scene.children].filter((o) => !q.get('only') || o.name === q.get('only'));
+const widths = list.map((o) => { const b = new THREE.Box3().setFromObject(o); return b.max.x - b.min.x; });
+let x = -(widths.reduce((a, b) => a + b + 2, 0) - 2) / 2;
+list.forEach((o, k) => {
+  o.position.x = x + widths[k] / 2;
+  x += widths[k] + 2;
+  o.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
+  scene.add(o);
+});
+r.render(scene, cam);
+window.ready = true;
+</script></body></html>

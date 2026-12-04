@@ -1,5 +1,6 @@
 // Minimap: the whole world at a glance, with the camera's view outlined.
 // Click or drag on it to fly there.
+import { bannerOf } from '../sim/settlements.js';
 
 export class Minimap {
   constructor(canvas) {
@@ -79,6 +80,32 @@ export class Minimap {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(base, 0, 0, s, s);
     const w = view.world;
+    // Settlements and the land they work.
+    for (const st of w.settlements) {
+      if (!st.settled) continue;
+      const px = (st.x / w.width) * s;
+      const pz = (st.z / w.depth) * s;
+      const r = Math.max(2, (st.radius / w.width) * s);
+      const colour = st.tier === 'ruin' ? '#8a8378' : bannerOf(st);
+      if (st.tier !== 'ruin') {
+        ctx.beginPath();
+        ctx.arc(px, pz, r, 0, Math.PI * 2);
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = colour;
+        ctx.fill();
+        ctx.globalAlpha = 0.8;
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      ctx.beginPath();
+      ctx.arc(px, pz, st.tier === 'village' ? 2.6 : 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = colour;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(20, 16, 10, 0.8)';
+      ctx.stroke();
+    }
     const pts = view.viewFootprint();
     ctx.beginPath();
     pts.forEach(([x, z], i) => {

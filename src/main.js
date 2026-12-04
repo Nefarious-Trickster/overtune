@@ -10,6 +10,7 @@ import { OVERLAYS } from './render/overlays.js';
 import * as saves from './io/saves.js';
 import { GodHand } from './ui/hotbar.js';
 import { LifeSystem } from './sim/life.js';
+import { SettlementSystem } from './sim/settlements.js';
 import { FireSystem, WeatherSystem, GrowthSystem } from './sim/nature.js';
 
 const TITLE_SEED = 'raven-crown-7031';
@@ -199,7 +200,7 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
   game.mode = 'playing';
   game.world = world;
   game.sim = new Simulation(world);
-  game.sim.systems.push(new LifeSystem(), new FireSystem(), new WeatherSystem(), new GrowthSystem());
+  game.sim.systems.push(new LifeSystem(), new SettlementSystem(), new FireSystem(), new WeatherSystem(), new GrowthSystem());
   game.slotId = slotId;
   game.slotName = slotName;
   game.savedDay = slotId ? world.day : null;
@@ -217,7 +218,14 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
     if (type === 'speed' && game.sim.speedIndex > 0) game.lastSpeed = game.sim.speedIndex;
     else if (type === 'cells') view.markChanged(data);
     else if (type === 'death') onDeath(data);
+    else if (type === 'settlement') view.settlements.dirty = true;
+    else if (type === 'chronicle') onChronicle();
+    else if (type === 'season') {
+      // Fields change colour and crop with the farming year.
+      for (const st of world.settlements) for (const f of st.fields) view.markChanged({ x0: f.x, z0: f.z, x1: f.x + 3, z1: f.z + 3, what: 'surface' });
+    }
   });
+  game.chronicleSeen = world.chronicle.length;
   if (isNew) {
     const last = world.chronicle[world.chronicle.length - 1];
     if (last) toast(last.text, { ms: 4500 });
@@ -228,6 +236,16 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
     if (game.mode === 'playing') hud.showHint('Press 1–9 for a power, then click the land · P for all powers · Right-click puts it down');
   }, 7600);
   $('view').focus();
+}
+
+/** Tell the player about new events in the chronicle. */
+function onChronicle() {
+  const list = game.world.chronicle;
+  for (let k = Math.max(game.chronicleSeen ?? 0, list.length - 3); k < list.length; k++) {
+    const e = list[k];
+    if (['settlement', 'village', 'famine', 'ruin', 'disaster', 'leader'].includes(e.kind)) toast(e.text, { ms: 5000 });
+  }
+  game.chronicleSeen = list.length;
 }
 
 function onDeath({ creature: c, cause }) {

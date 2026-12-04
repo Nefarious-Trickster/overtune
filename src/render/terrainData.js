@@ -6,6 +6,7 @@ import { Surface } from '../sim/world.js';
 import { createNoise2D } from '../sim/noise.js';
 import { seedFrom } from '../sim/rng.js';
 import * as THREE from 'three';
+import { DAYS_PER_YEAR } from '../sim/simulation.js';
 import { BIOME_COLORS, COLORS, hexToRgb } from './palette.js';
 
 function smoothstep(a, b, x) {
@@ -24,6 +25,14 @@ function cubic(p0, p1, p2, p3, t) {
 }
 
 /** Bare, burnt earth (sRGB). */
+/** Field colours by season (spring, summer, autumn, winter): furrow and crop rows. */
+const FIELD_COLOURS = [
+  [[0.36, 0.27, 0.17], [0.42, 0.5, 0.22]],
+  [[0.4, 0.4, 0.19], [0.46, 0.6, 0.22]],
+  [[0.8, 0.64, 0.28], [0.72, 0.55, 0.22]],
+  [[0.4, 0.31, 0.22], [0.47, 0.38, 0.27]],
+];
+const TRODDEN = [0.52, 0.43, 0.3];
 const EARTH = [0.36, 0.28, 0.2];
 
 export class TerrainData {
@@ -292,6 +301,19 @@ export class TerrainData {
         out[k] = mix(out[k], EARTH[k] * (0.85 + n2 * 0.3), earth * 0.85);
         out[k] = mix(out[k], mix(0.07 + n1 * 0.04, 0.4, ash), black);
       }
+    }
+
+    // Tilled fields in stripes that follow the farming year, and trodden
+    // earth about the houses.
+    const sf = w.surface[i];
+    if (sf & Surface.FIELD) {
+      const season = Math.floor((w.day % DAYS_PER_YEAR) / (DAYS_PER_YEAR / 4));
+      const [a, b2] = FIELD_COLOURS[season];
+      const stripe = z % 2 ? 1 : 0;
+      for (let k = 0; k < 3; k++) out[k] = mix(a[k], b2[k], stripe) * (0.94 + n2 * 0.12);
+    } else if (sf & Surface.BUILT) {
+      const worn = 0.55 + n2 * 0.25;
+      for (let k = 0; k < 3; k++) out[k] = mix(out[k], TRODDEN[k] * (0.9 + n1 * 0.2), worn);
     }
 
     // Damp sand right at the waterline.

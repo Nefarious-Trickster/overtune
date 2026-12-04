@@ -13,6 +13,7 @@ import { loadNatureAssets } from './assets.js';
 import { PostStack } from './post.js';
 import { COLORS } from './palette.js';
 import { CreatureView, loadCreatureModels } from './life.js';
+import { SettlementView, loadBuildingModels } from './settlements.js';
 import { Effects } from './effects.js';
 import { CHUNK } from './terrain.js';
 
@@ -70,6 +71,8 @@ export class WorldView {
       if (a && this.flora) this.flora.setAssets(a);
     });
     this.creatureModels = null;
+    // Start fetching building models now; the settlement view picks them up.
+    loadBuildingModels();
     loadCreatureModels().then((m) => {
       this.creatureModels = m;
       if (m) this.creatures?.setModels(m);
@@ -117,6 +120,7 @@ export class WorldView {
     }
     this.flora?.setQuality(q.flora, shadows);
     this.creatures?.setShadows(shadows);
+    this.settlements?.setShadows(shadows);
     // Every material must recompile when shadows switch on or off.
     this.scene.traverse((o) => {
       if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true;
@@ -138,6 +142,8 @@ export class WorldView {
     this.creatures = new CreatureView(world, this.data, this.scene);
     this.creatures.setShadows(this.quality.shadows > 0);
     if (this.creatureModels) this.creatures.setModels(this.creatureModels);
+    this.settlements = new SettlementView(this);
+    this.settlements.setShadows(this.quality.shadows > 0);
     this.dirtyHeight = null;
     this.dirtyChunks.clear();
     this.dirtyFlora = null;
@@ -158,6 +164,7 @@ export class WorldView {
     this.terrain.dispose();
     this.flora.dispose();
     this.creatures.dispose();
+    this.settlements?.dispose();
     this.effects.clear();
     this.water.dispose();
     this.clouds.dispose();
@@ -191,6 +198,8 @@ export class WorldView {
     const grow = (r) => (r ? { x0: Math.min(r.x0, x0), z0: Math.min(r.z0, z0), x1: Math.max(r.x1, x1), z1: Math.max(r.z1, z1) } : { x0, z0, x1, z1 });
     if (what === 'height') {
       this.dirtyHeight = grow(this.dirtyHeight);
+      // Buildings stand on the ground, wherever it now is.
+      if (this.settlements && this.world.settlements.length) this.settlements.dirty = true;
     } else {
       for (let cz = Math.floor(z0 / CHUNK); cz <= Math.floor((z1 - 1) / CHUNK); cz++) {
         for (let cx = Math.floor(x0 / CHUNK); cx <= Math.floor((x1 - 1) / CHUNK); cx++) this.dirtyChunks.add(cz * 4096 + cx);
@@ -282,6 +291,7 @@ export class WorldView {
     this.flushChanges(dt);
     this.flora.update(this.camera.position, 2);
     this.creatures.update(dt, this.camera.position);
+    this.settlements.update(dt);
     this.effects.update(dt, this.time);
     this.hemi.intensity = this.hemiBase + this.effects.flash * 9;
     // Tilt-shift reads as a miniature world close in; fade it out far away.

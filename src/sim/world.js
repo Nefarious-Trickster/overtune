@@ -12,6 +12,10 @@ export const Surface = Object.freeze({
   LAKE: 2,
   /** Old saves only: scorched by fire. Version 2 keeps this in the scorch layer. */
   BURNT: 4,
+  /** Tilled fields of a village. */
+  FIELD: 8,
+  /** Trodden ground under a building. */
+  BUILT: 16,
 });
 
 /**
@@ -65,6 +69,8 @@ export class World {
     this.chronicle = [];
     /** Living things: { id, species, x, z, dir, age, ... } (see life.js). */
     this.creatures = [];
+    /** Camps, villages and ruins (see settlements.js). */
+    this.settlements = [];
     this.nextId = 1;
     /** Burning cells: cell index -> heat (0..1). */
     this.fires = new Map();
@@ -159,6 +165,7 @@ export class World {
       volcanoes: this.volcanoes,
       chronicle: this.chronicle,
       creatures: this.creatures,
+      settlements: this.settlements,
       nextId: this.nextId,
       fires: [...this.fires],
       storms: this.storms,
@@ -173,7 +180,8 @@ export class World {
     this.volcanoes = meta.volcanoes ?? [];
     this.chronicle = meta.chronicle ?? [];
     this.creatures = meta.creatures ?? [];
-    this.nextId = meta.nextId ?? this.creatures.reduce((m, c) => Math.max(m, c.id + 1), 1);
+    this.settlements = meta.settlements ?? [];
+    this.nextId = meta.nextId ?? [...this.creatures, ...this.settlements].reduce((m, c) => Math.max(m, c.id + 1), 1);
     this.fires = new Map(meta.fires ?? []);
     this.storms = meta.storms ?? [];
     this.regrow = new Map(meta.regrow ?? []);

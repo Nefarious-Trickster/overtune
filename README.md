@@ -12,14 +12,25 @@ Built in phases; each one is playable before the next begins.
 |---|---|---|
 | 1 | World and camera | **Done** |
 | 2 | Hotbar and basic powers | **Done** |
-| 3 | People and tribes | Next |
-| 4 | More races and civilizations | |
+| 3 | People and tribes | **Done** |
+| 4 | More races and civilizations | Next |
 | 5 | Creatures, disasters, history | |
 | 6 | Guided intro and sandbox polish | |
 | 7 | Detail conversion and first person | |
 | 8 | Citizen basics | |
 | 9 | War | |
 | 10 | Divine mode, expeditions, music, polish | |
+
+### Phase 3 adds
+
+- **Tribes form on their own:** people placed near each other make camp around a campfire, under a name of their own. Wanderers who come near a settlement join it.
+- **Work you can watch:** people gather berries and roots, fish from the shore, hunt deer and sheep, fell trees, quarry stone, work the fields, build, and carry what they get home. Children play by the fire; the old rest. Hover anyone to see their home and what they are doing.
+- **Growth by simple rules:** food, timber, stone and housing decide everything. Children are born when there is food to spare and room to live; a camp of ten or more becomes a **village**, with houses (timber cottages, longhouses, stone cottages, two-storey town houses), fields that change through the farming year, and a chief's hall once it is big enough. Houses go up wall by wall. Woodcutters clear the land around home first, and felled forest grows back.
+- **Splitting and decline:** crowded settlements send a band off to found a new home; famine drives families away and starves those who stay; fire burns homes down and floods take them. An empty settlement is left as roofless ruins that crumble away over the years and the land around it goes back to the wild.
+- **Leaders:** each settlement has an elder or chief; when they die, someone takes their place.
+- **The chronicle** records each founding, village, hall, famine, new chief and abandonment, and the game tells you as they happen.
+- **Seeing it all:** names and head counts float over each settlement (click one to fly there); the minimap shows each settlement's lands in its own colour; hover a building for its settlement's people, food, wood, stone and fields.
+- Settlements, and what everyone is doing, are saved with the world.
 
 ### Phase 2 adds
 
@@ -83,9 +94,12 @@ src/ui/       Menus, HUD, minimap
 src/io/       Save slots (IndexedDB) and file export/import
 assets/       Downloaded models, repacked (see CREDITS.md)
 tools/        bake-creatures: turns rigged FBX models into assets/creatures.json
+              pack-buildings: assembles village buildings from kit pieces into assets/buildings.gltf.json
 vendor/       three.js
 tests/        Simulation tests
 ```
+
+The village buildings are assembled ahead of time: `tools/pack-buildings/pack.mjs` places the Medieval Village kit's 2 m wall, corner, door, window, roof and chimney pieces on its grid to make each house, joins the pieces per material, drops the normal maps and shrinks the textures, and writes them into one embedded glTF file. `tools/pack-buildings/view.html` shows them side by side.
 
 The creature models are baked ahead of time: `tools/bake-creatures` loads each rigged FBX model in headless Chromium with three.js, keeps the clips listed in `specs.json` (adding a walk cycle for animals that lack one), and writes each model's mesh, bone weights and every frame's bone matrices (as half floats) into `assets/creatures.json`. The game draws each model as one instanced mesh, skinned on the GPU from those matrices.
 
@@ -95,6 +109,6 @@ The creature models are baked ahead of time: `tools/bake-creatures` loads each r
 npm test
 ```
 
-Runs the simulation tests under Node (no dependencies to install): determinism, ocean edges, biome coverage, sliders, blank ocean, volcanoes, lakes, save round trips and the clock.
+Runs the simulation tests under Node (no dependencies to install): determinism, ocean edges, biome coverage, sliders, blank ocean, volcanoes, lakes, save round trips and the clock; shaping, fire, rain, regrowth and creatures; and camps forming, working, building, becoming villages, splitting, starving, losing homes to fire and flood, and saving.
 
 See [CREDITS.md](CREDITS.md) for third-party code and fonts.

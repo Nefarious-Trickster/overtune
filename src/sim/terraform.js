@@ -34,6 +34,7 @@ export function reclassify(world, i) {
     world.biome[i] = b;
     const f = naturalFlora(world, i, b);
     if (b === Biome.WATER) {
+      world.surface[i] &= ~(Surface.FIELD | Surface.BUILT);
       world.flora[i] = 0;
       world.snags[i] = 0;
       world.scorch[i] = 0;

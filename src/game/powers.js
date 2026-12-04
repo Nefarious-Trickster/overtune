@@ -29,7 +29,7 @@ function spawnPower(species, color) {
     group: species === 'human' ? 'Peoples' : 'Animals',
     desc:
       species === 'human'
-        ? 'Place people on the land. They wander, seek each other out and grow old.'
+        ? 'Place people on the land. Those who meet make camp, gather food, build homes and, if they prosper, grow into villages.'
         : species === 'wolf'
           ? 'Wolves roam the wilds and hunt sheep and deer when hungry.'
           : `${sp.plural} graze, flee from wolves and slowly multiply.`,

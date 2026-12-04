@@ -157,6 +157,9 @@ export class FireView {
     this.light = new THREE.PointLight(0xff8a3c, 0, 30, 1.6);
     this.light.castShadow = false;
     view.scene.add(this.flames.mesh, this.smoke.mesh, this.light);
+    /** Campfires { x, y, z } and chimney tops { x, y, z, seed }, set by the settlement view. */
+    this.hearths = [];
+    this.chimneys = [];
     /** Plants of burning cells, looked up once per fire. */
     this.plants = new Map();
     this.prune = 0;
@@ -277,6 +280,36 @@ export class FireView {
           const dark = Math.min(1, 0.12 + (1 - heat) * 0.75 + t * 0.35);
           put(smoke, px, top + rise - size * 0.5, pz, size, size, seed, dark, 0, alpha);
         }
+      }
+    }
+    // Hearths in camps and villages: a small steady fire with the odd spark.
+    for (const h of this.hearths) {
+      const d2 = (h.x - cam.x) ** 2 + (h.z - cam.z) ** 2;
+      if (d2 > 200 * 200) continue;
+      for (let k = 0; k < 3; k++) {
+        const seed = hash2(Math.round(h.x * 9) + k, Math.round(h.z * 9), 401);
+        const a = (k / 3) * Math.PI * 2 + seed;
+        const size = 0.16 + seed * 0.08;
+        put(flames, h.x + Math.cos(a) * 0.05, h.y + 0.02, h.z + Math.sin(a) * 0.05, size * 0.8, size * 1.6, seed * 10 + k, 0.65, 0, 0.9);
+      }
+      if (d2 < 90 * 90) {
+        const seed = hash2(Math.round(h.x * 5), Math.round(h.z * 5), 402);
+        const t = (time * 0.5 + seed) % 1;
+        put(flames, h.x + Math.sin(t * 8 + seed * 20) * 0.08, h.y + 0.3 + t * 1.4, h.z, 0.05, 0.05, seed, 1, 1, (1 - t) * 0.8);
+        // A wisp of smoke.
+        const p = (time * 0.12 + seed) % 1;
+        const sz = 0.3 + p * 1.1;
+        put(smoke, h.x + WIND.x * p * 1.2, h.y + 0.5 + p * 2.6, h.z + WIND.z * p * 1.2, sz, sz, seed, 0.85, 0, Math.sin(p * Math.PI) * 0.22);
+      }
+    }
+    // Chimney smoke: thin and pale, drifting downwind.
+    for (const c of this.chimneys) {
+      for (let k = 0; k < 2; k++) {
+        const period = 6 + c.seed * 3;
+        const t = ((time + (c.seed + k * 0.5) * period) % period) / period;
+        const size = 0.22 + t * 1.1;
+        const rise = t * 2.8;
+        put(smoke, c.x + WIND.x * rise * 0.6, c.y + rise, c.z + WIND.z * rise * 0.6 + Math.sin(t * 5 + c.seed * 9) * 0.1, size, size, c.seed + k, 0.95, 0, Math.sin(t * Math.PI) ** 1.3 * 0.3);
       }
     }
     for (const b of [flames, smoke]) {

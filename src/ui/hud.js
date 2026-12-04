@@ -7,6 +7,7 @@ import { SPEEDS, describeDate } from '../sim/simulation.js';
 import { BIOMES, METRES_PER_UNIT, tempToCelsius } from '../sim/biomes.js';
 import { Surface } from '../sim/world.js';
 import { SPECIES, populationCounts } from '../sim/life.js';
+import { BUILDINGS, Tier, buildingAt, settlementAt, settlementById, describeTask, housing } from '../sim/settlements.js';
 import { DAYS_PER_YEAR } from '../sim/simulation.js';
 
 const SPEED_ICONS = ['❚❚', '▶', '▶▶', '▶▶▶'];
@@ -130,7 +131,12 @@ export class Hud {
       const counts = populationCounts(w);
       const people = counts.human;
       const animals = counts.sheep + counts.deer + counts.wolf;
-      $('hud-pop').textContent = people || animals ? `${people} ${people === 1 ? 'person' : 'people'} · ${animals} ${animals === 1 ? 'animal' : 'animals'}` : '';
+      const places = w.settlements.filter((st) => st.settled && st.tier !== Tier.RUIN).length;
+      const parts = [];
+      if (people || animals) parts.push(`${people} ${people === 1 ? 'person' : 'people'}`);
+      if (places) parts.push(`${places} ${places === 1 ? 'settlement' : 'settlements'}`);
+      if (people || animals) parts.push(`${animals} ${animals === 1 ? 'animal' : 'animals'}`);
+      $('hud-pop').textContent = parts.join(' · ');
       if (this.debug) {
         const s = this.view.stats();
         const c = this.view.controls.cur;
@@ -139,6 +145,39 @@ export class Hud {
           `cam ${c.x.toFixed(0)},${c.z.toFixed(0)} zoom ${c.dist.toFixed(0)}\nday ${w.day}`;
       }
     }
+  }
+
+  /** A building and the settlement it belongs to. */
+  showSettlement(box, s, b) {
+    const def = BUILDINGS[b.type];
+    const ruin = s.tier === Tier.RUIN;
+    const w = this.view.world;
+    const kind = ruin ? 'Ruins' : s.tier === Tier.VILLAGE ? 'Village' : 'Camp';
+    const rows = [[ruin ? 'Ruin of' : 'Part of', `${s.name} (${kind.toLowerCase()})`]];
+    if (b.built < 1) rows.push(['Building', `${Math.round(b.built * 100)}% done`]);
+    else if (b.burning) rows.push(['Fire', 'Burning!']);
+    if (ruin) {
+      rows.push(['Abandoned', `Year ${Math.floor(s.ruined / DAYS_PER_YEAR) + 1}`]);
+      rows.push(['Once home to', `${s.peak} people`]);
+    } else {
+      const chief = w.creatures.find((c) => c.id === s.leader);
+      rows.push(['People', `${s.pop} of ${housing(s)} homes`]);
+      if (chief) rows.push([s.tier === Tier.VILLAGE ? 'Chief' : 'Elder', chief.name]);
+      const days = s.food / Math.max(1, s.pop);
+      rows.push(['Food', s.famine ? 'None: famine' : days > 300 ? 'Plenty' : days > 90 ? 'Enough' : days > 30 ? 'Running low' : 'Almost gone']);
+      rows.push(['Wood', String(Math.floor(s.wood))]);
+      if (s.tier === Tier.VILLAGE) rows.push(['Stone', String(Math.floor(s.stone))]);
+      if (s.fields.length) rows.push(['Fields', String(s.fields.length)]);
+      if (s.wants && BUILDINGS[s.wants]) rows.push(['Saving for', BUILDINGS[s.wants].name.toLowerCase()]);
+    }
+    rows.push(['Founded', `Year ${Math.floor(s.founded / DAYS_PER_YEAR) + 1}`]);
+    const title = def.name;
+    const key = `b${s.id}:${title}` + rows.map((r) => r.join(':')).join('|');
+    if (key !== this.inspectKey) {
+      this.inspectKey = key;
+      box.replaceChildren(el('h3', {}, title), el('dl', {}, rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])));
+    }
+    box.hidden = false;
   }
 
   updateInspect() {
@@ -166,8 +205,13 @@ export class Hud {
     if (near) {
       const sp = SPECIES[near.species];
       const years = Math.floor(near.age / DAYS_PER_YEAR);
-      const doing = { wander: 'Wandering', flee: 'Fleeing', chase: 'Hunting' }[near.state] ?? 'Resting';
-      const rows = [['Kind', sp.name], ['Age', years < 1 ? 'Newborn' : `${years} ${years === 1 ? 'year' : 'years'}`], ['Doing', near.pause > 0 ? 'Resting' : doing]];
+      const doing = describeTask(near) ?? ({ wander: 'Wandering', flee: 'Fleeing', chase: 'Hunting' }[near.state] ?? 'Resting');
+      const rows = [['Kind', sp.name], ['Age', years < 1 ? 'Newborn' : `${years} ${years === 1 ? 'year' : 'years'}`], ['Doing', near.pause > 0 && !near.task ? 'Resting' : doing]];
+      if (near.species === 'human') {
+        const home = near.home ? settlementById(w, near.home) : null;
+        rows.splice(1, 0, ['Home', home ? home.name : 'None, wandering']);
+        if (home && home.leader === near.id) rows.splice(2, 0, ['Rank', home.tier === Tier.VILLAGE ? 'Chief' : 'Elder']);
+      }
       if (sp.hunter) rows.push(['Hunger', near.hunger > 40 ? 'Starving' : near.hunger > 12 ? 'Hungry' : 'Fed']);
       const title = near.name ?? sp.name;
       const key = `c${near.id}` + rows.map((r) => r.join(':')).join('|');
@@ -176,6 +220,11 @@ export class Hud {
         box.replaceChildren(el('h3', {}, title), el('dl', {}, rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])));
       }
       box.hidden = false;
+      return;
+    }
+    const site = buildingAt(w, hit.x, hit.z);
+    if (site) {
+      this.showSettlement(box, site.settlement, site.building);
       return;
     }
     const cell = w.describeCell(Math.round(hit.x), Math.round(hit.z));
@@ -196,7 +245,12 @@ export class Hud {
       rows.push(['Depth', `${Math.round(-cell.height * METRES_PER_UNIT)} m`]);
     } else {
       rows.push(['Elevation', `${Math.round(cell.height * METRES_PER_UNIT)} m`]);
-      rows.push(['Growth', floraWord(cell.flora, biome.name)]);
+      if (cell.surface & Surface.FIELD) {
+        title = 'Field';
+        const owner = settlementAt(w, cell.x, cell.z);
+        if (owner) rows.push(['Farmed by', owner.name]);
+        rows.push(['Crop', ['Sown', 'Growing', 'Ripe', 'Fallow'][Math.floor((w.day % DAYS_PER_YEAR) / (DAYS_PER_YEAR / 4))]]);
+      } else rows.push(['Growth', floraWord(cell.flora, biome.name)]);
       const ci = cell.z * w.width + cell.x;
       const heat = w.fires.get(ci);
       if (heat !== undefined) rows.unshift(['Fire', heat > 0.75 ? 'Raging' : heat > 0.35 ? 'Burning' : 'Smouldering']);
