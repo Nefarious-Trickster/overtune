@@ -1,111 +1,310 @@
-// Draws the world's creatures as instanced, painted little figures. Each
-// species is one instanced mesh; walking is a bob and sway on the instance.
+// Draws the world's creatures: rigged, animated models (baked by
+// tools/bake-creatures) drawn as one instanced mesh per model. The skeleton
+// poses live in a half-float texture, one row per frame, and the vertex shader
+// skins each instance from its own frame, so hundreds of people and animals
+// walk, graze, work and fall for the cost of a few draw calls.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { toonMaterial, depthMaterialFor } from './materials.js';
+import { toonMaterial } from './materials.js';
+import { DAYS_PER_YEAR } from '../sim/simulation.js';
 
-/** Colour a primitive; tint = 1 lets the instance colour show through. */
-function part(geo, hex, tint = 0, tx = 0, ty = 0, tz = 0, sx = 1, sy = 1, sz = 1) {
-  let g = geo.index ? geo.toNonIndexed() : geo;
-  g.scale(sx, sy, sz);
-  g.translate(tx, ty, tz);
-  const n = g.attributes.position.count;
-  const c = new THREE.Color(hex);
-  const col = new Float32Array(n * 3);
-  const tin = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    col[i * 3] = c.r;
-    col[i * 3 + 1] = c.g;
-    col[i * 3 + 2] = c.b;
-    tin[i] = tint;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('tint', new THREE.BufferAttribute(tin, 1));
-  if (g.attributes.uv) g.deleteAttribute('uv');
-  return g;
-}
+// ---------------------------------------------------------------- palette
 
-const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-const ball = (r, detail = 1) => new THREE.IcosahedronGeometry(r, detail);
-const cyl = (rt, rb, h, s = 8) => new THREE.CylinderGeometry(rt, rb, h, s);
-const cone = (r, h, s = 6) => new THREE.ConeGeometry(r, h, s);
-
-function humanGeometry() {
-  const skin = '#e0b48c';
-  return mergeGeometries([
-    part(box(0.065, 0.2, 0.075), '#4a3a2c', 0, -0.045, 0.1, 0),
-    part(box(0.065, 0.2, 0.075), '#4a3a2c', 0, 0.045, 0.1, 0),
-    part(cyl(0.075, 0.115, 0.24, 8), '#ffffff', 1, 0, 0.31, 0),
-    part(cyl(0.118, 0.118, 0.035, 8), '#5b4330', 0, 0, 0.23, 0),
-    part(box(0.05, 0.19, 0.06), '#ffffff', 1, -0.115, 0.32, 0, 1, 1, 1),
-    part(box(0.05, 0.19, 0.06), '#ffffff', 1, 0.115, 0.32, 0, 1, 1, 1),
-    part(ball(0.082, 1), skin, 0, 0, 0.5, 0),
-    part(ball(0.088, 1), '#4b3424', 0, 0, 0.53, -0.012, 1, 0.75, 1),
-  ]);
-}
-
-function sheepGeometry() {
-  const dark = '#2f2a28';
-  return mergeGeometries([
-    part(ball(0.17, 1), '#ffffff', 1, 0, 0.25, 0, 1.05, 0.85, 1.4),
-    part(ball(0.09, 1), '#ffffff', 1, 0, 0.33, 0.12, 1, 0.8, 1),
-    part(box(0.1, 0.11, 0.14), dark, 0, 0, 0.29, 0.27),
-    part(box(0.12, 0.03, 0.05), dark, 0, 0, 0.32, 0.23),
-    part(box(0.04, 0.15, 0.04), dark, 0, -0.08, 0.075, 0.13),
-    part(box(0.04, 0.15, 0.04), dark, 0, 0.08, 0.075, 0.13),
-    part(box(0.04, 0.15, 0.04), dark, 0, -0.08, 0.075, -0.13),
-    part(box(0.04, 0.15, 0.04), dark, 0, 0.08, 0.075, -0.13),
-  ]);
-}
-
-function deerGeometry() {
-  const leg = '#6a4a30';
-  const antler = '#d8c7a4';
-  return mergeGeometries([
-    part(ball(0.15, 1), '#ffffff', 1, 0, 0.42, 0, 0.75, 0.72, 1.6),
-    part(box(0.07, 0.22, 0.08), '#ffffff', 1, 0, 0.57, 0.2, 1, 1, 1),
-    part(box(0.09, 0.09, 0.17), '#ffffff', 1, 0, 0.68, 0.26),
-    part(box(0.05, 0.04, 0.05), '#2a2020', 0, 0, 0.67, 0.36),
-    part(cone(0.03, 0.07, 4), '#f3ece0', 0, 0, 0.46, -0.24, 1, 1, 1),
-    part(box(0.035, 0.3, 0.035), leg, 0, -0.06, 0.15, 0.15),
-    part(box(0.035, 0.3, 0.035), leg, 0, 0.06, 0.15, 0.15),
-    part(box(0.035, 0.3, 0.035), leg, 0, -0.06, 0.15, -0.15),
-    part(box(0.035, 0.3, 0.035), leg, 0, 0.06, 0.15, -0.15),
-    part(box(0.02, 0.16, 0.02), antler, 0, -0.04, 0.8, 0.24, 1, 1, 1),
-    part(box(0.02, 0.16, 0.02), antler, 0, 0.04, 0.8, 0.24, 1, 1, 1),
-    part(box(0.1, 0.02, 0.02), antler, 0, 0, 0.84, 0.25),
-  ]);
-}
-
-function wolfGeometry() {
-  const dark = '#3a3a3e';
-  return mergeGeometries([
-    part(ball(0.13, 1), '#ffffff', 1, 0, 0.3, 0, 0.85, 0.85, 1.75),
-    part(box(0.13, 0.13, 0.15), '#ffffff', 1, 0, 0.37, 0.24),
-    part(box(0.07, 0.06, 0.11), '#ffffff', 1, 0, 0.34, 0.35),
-    part(box(0.03, 0.03, 0.03), '#151515', 0, 0, 0.36, 0.41),
-    part(cone(0.03, 0.07, 4), dark, 0, -0.04, 0.47, 0.22),
-    part(cone(0.03, 0.07, 4), dark, 0, 0.04, 0.47, 0.22),
-    part(box(0.04, 0.04, 0.2), '#ffffff', 1, 0, 0.33, -0.3),
-    part(box(0.04, 0.2, 0.04), dark, 0, -0.06, 0.1, 0.15),
-    part(box(0.04, 0.2, 0.04), dark, 0, 0.06, 0.1, 0.15),
-    part(box(0.04, 0.2, 0.04), dark, 0, -0.06, 0.1, -0.15),
-    part(box(0.04, 0.2, 0.04), dark, 0, 0.06, 0.1, -0.15),
-  ]);
-}
-
-/** Instance colours: tunics for people, coats for animals (sRGB). */
-const PALETTES = {
-  human: ['#a8433a', '#3f6a9c', '#c9a13f', '#5b7f3a', '#7d4f8a', '#b8763a', '#d9d2c0', '#405c5e'],
-  sheep: ['#f4efe4', '#ece6d8', '#e2dccd', '#f8f5ee', '#5a504a'],
-  deer: ['#a86d3e', '#9a6136', '#b57a48'],
-  wolf: ['#8d8f96', '#7a7c82', '#a3a3a6', '#5d5f66'],
+/** Colours the shader can pick per instance (sRGB). */
+const SWATCHES = {
+  skin: ['#f3cfae', '#e8b993', '#d49e76', '#b97d55', '#8e5a3a', '#6b4129'],
+  hair: ['#2a1c14', '#4a2f1d', '#6d4526', '#9a6a38', '#c79c5e', '#1a1411', '#8c3a1c', '#b9b3aa'],
+  cloth: ['#cfc2a1', '#b9a27a', '#7a5a3c', '#5e4630', '#9a3f2e', '#7e2f2a', '#3f5c82', '#2f4a63', '#56703d', '#3f5a33', '#b08a3c', '#7d776c', '#5a3f5e', '#e2dccb'],
+  legs: ['#4b3d30', '#3a3129', '#5a4a3a', '#3b4250', '#4e4a3d', '#2e2a26'],
+  wool: ['#f6f1e6', '#efe8d8', '#e8dfcc', '#faf6ee', '#d9cfbd', '#4a403a'],
+  deer: ['#ffffff', '#f2e6dc', '#e6d6c8', '#fff4ea'],
+  wolf: ['#9a9ca3', '#83858c', '#b4b4b6', '#6c6e75', '#a39a8e'],
 };
 
-const GEOMETRY = { human: humanGeometry, sheep: sheepGeometry, deer: deerGeometry, wolf: wolfGeometry };
+const PALETTE = [];
+const SLOT = {};
+for (const [name, list] of Object.entries(SWATCHES)) {
+  SLOT[name] = PALETTE.length;
+  for (const hex of list) PALETTE.push(new THREE.Color(hex)); // linear
+}
+const GREY_HAIR = SLOT.hair + SWATCHES.hair.length - 1;
 
-/** Each creature's species walks at its own pace and stride. */
-const GAIT = { human: [14, 0.035], sheep: [10, 0.025], deer: [12, 0.04], wolf: [13, 0.035] };
+function pick(name, n) {
+  return SLOT[name] + (n % SWATCHES[name].length);
+}
+
+/** Palette slots for one creature: [skin, hair, clothA, clothB]. */
+function coloursFor(c, out) {
+  const s = c.seed;
+  switch (c.species) {
+    case 'human': {
+      out[0] = pick('skin', s >> 2);
+      out[1] = c.age > DAYS_PER_YEAR * 52 ? GREY_HAIR : pick('hair', s >> 5);
+      out[2] = pick('cloth', s >> 8);
+      out[3] = (s >> 12) % 3 === 0 ? pick('cloth', s >> 14) : pick('legs', s >> 14);
+      break;
+    }
+    case 'sheep':
+      out[0] = out[1] = 0;
+      out[2] = s % 14 === 0 ? SLOT.wool + 5 : pick('wool', (s >> 3) % 5);
+      out[3] = out[2];
+      break;
+    case 'deer':
+      out[0] = out[1] = 0;
+      out[2] = out[3] = pick('deer', s >> 3);
+      break;
+    default:
+      out[0] = out[1] = 0;
+      out[2] = out[3] = pick(c.species, s >> 3);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- shaders
+
+const SKIN_PARS = /* glsl */ `
+  uniform highp sampler2D uBones;
+  attribute vec4 aBase;
+  attribute vec4 aBones;
+  attribute vec4 aWeights;
+  attribute vec4 aAnim;
+  attribute vec3 aMix;
+  mat4 gBone(float b, float row) {
+    int x = int(b + 0.5) * 3;
+    int y = int(row + 0.5);
+    vec4 r0 = texelFetch(uBones, ivec2(x, y), 0);
+    vec4 r1 = texelFetch(uBones, ivec2(x + 1, y), 0);
+    vec4 r2 = texelFetch(uBones, ivec2(x + 2, y), 0);
+    return mat4(r0.x, r1.x, r2.x, 0.0, r0.y, r1.y, r2.y, 0.0, r0.z, r1.z, r2.z, 0.0, r0.w, r1.w, r2.w, 1.0);
+  }
+  mat4 gPose(float row) {
+    mat4 m = gBone(aBones.x, row) * aWeights.x;
+    if (aWeights.y > 0.0) m += gBone(aBones.y, row) * aWeights.y;
+    if (aWeights.z > 0.0) m += gBone(aBones.z, row) * aWeights.z;
+    if (aWeights.w > 0.0) m += gBone(aBones.w, row) * aWeights.w;
+    return m;
+  }
+`;
+
+// aAnim: rows of this frame and the next, and of the pose being faded from.
+// aMix: (blend to next frame, blend of the old pose's frames, weight of the old pose)
+const SKIN_BASE = /* glsl */ `
+  mat4 gSkin = gPose(aAnim.x);
+  if (aMix.x > 0.001) gSkin = gSkin * (1.0 - aMix.x) + gPose(aAnim.y) * aMix.x;
+  if (aMix.z > 0.001) {
+    mat4 gOld = gPose(aAnim.z);
+    if (aMix.y > 0.001) gOld = gOld * (1.0 - aMix.y) + gPose(aAnim.w) * aMix.y;
+    gSkin = gSkin * (1.0 - aMix.z) + gOld * aMix.z;
+  }
+`;
+
+function skinShader(shader) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>\n${SKIN_PARS}`)
+    .replace('#include <skinbase_vertex>', SKIN_BASE)
+    .replace('#include <skinnormal_vertex>', 'objectNormal = normalize((gSkin * vec4(objectNormal, 0.0)).xyz);')
+    .replace('#include <skinning_vertex>', 'transformed = (gSkin * vec4(transformed, 1.0)).xyz;');
+}
+
+function makeMaterials(texture) {
+  const palette = PALETTE.map((c) => new THREE.Vector3(c.r, c.g, c.b));
+  const material = toonMaterial(
+    { vertexColors: true },
+    {
+      key: 'creature',
+      brushScale: 4,
+      grain: 0.05,
+      extra: (shader) => {
+        shader.uniforms.uBones = { value: texture };
+        shader.uniforms.uPalette = { value: palette };
+        skinShader(shader);
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', `#include <common>
+            uniform vec3 uPalette[${PALETTE.length}];
+            attribute vec4 aColors;`)
+          .replace('#include <color_vertex>', `
+            vColor.xyz = pow(aBase.rgb, vec3(2.2));
+            int gPart = int(aBase.a * 255.0 + 0.5);
+            if (gPart == 1) vColor.xyz *= uPalette[int(aColors.x + 0.5)];
+            else if (gPart == 2) vColor.xyz *= uPalette[int(aColors.y + 0.5)];
+            else if (gPart == 3) vColor.xyz *= uPalette[int(aColors.z + 0.5)];
+            else if (gPart == 4) vColor.xyz *= uPalette[int(aColors.w + 0.5)];`);
+      },
+    },
+  );
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  depth.onBeforeCompile = (shader) => {
+    shader.uniforms.uBones = { value: texture };
+    skinShader(shader);
+  };
+  depth.customProgramCacheKey = () => 'creature-depth';
+  return { material, depth };
+}
+
+// ---------------------------------------------------------------- loading
+
+function decode(b64, Type) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Type(bytes.buffer);
+}
+
+function buildModel(name, d) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(decode(d.position, Float32Array), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(decode(d.normal, Int8Array), 4, true));
+  g.setAttribute('aBase', new THREE.BufferAttribute(decode(d.color, Uint8Array), 4, true));
+  g.setAttribute('aBones', new THREE.BufferAttribute(decode(d.bones4, Uint8Array), 4, false));
+  g.setAttribute('aWeights', new THREE.BufferAttribute(decode(d.weights, Uint8Array), 4, true));
+  g.setIndex(new THREE.BufferAttribute(decode(d.index, d.index32 ? Uint32Array : Uint16Array), 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, d.height / 2, 0), Math.max(d.height, d.length));
+  const texture = new THREE.DataTexture(decode(d.matrices, Uint16Array), d.bones * 3, d.frames, THREE.RGBAFormat, THREE.HalfFloatType);
+  texture.minFilter = texture.magFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return { name, species: d.species, height: d.height, length: d.length, clips: d.clips, geometry: g, texture, ...makeMaterials(texture) };
+}
+
+let pending = null;
+
+/** Load the baked creature models once. Resolves to { name: model } or null. */
+export function loadCreatureModels(url = 'assets/creatures.json') {
+  if (pending) return pending;
+  pending = fetch(url)
+    .then((r) => {
+      if (!r.ok) throw new Error(`${url}: ${r.status}`);
+      return r.json();
+    })
+    .then((json) => {
+      const models = {};
+      for (const [name, d] of Object.entries(json.models)) models[name] = buildModel(name, d);
+      return models;
+    })
+    .catch((err) => {
+      console.warn('Creature models could not be loaded.', err);
+      return null;
+    });
+  return pending;
+}
+
+// ---------------------------------------------------------------- behaviour
+
+/** Ground speed (world units a second) at which each walk plays at normal rate. */
+const STRIDE = { human: 0.42, sheep: 0.38, deer: 0.5, wolf: 0.6 };
+const RUN_STRIDE = { deer: 1.7 };
+const FADE = 0.22;
+
+const HUMANS = ['worker_m', 'worker_f', 'viking_m', 'viking_f', 'peasant_m', 'peasant_f'];
+
+function modelNameFor(c) {
+  if (c.species === 'human') return HUMANS[c.seed % HUMANS.length];
+  return c.species;
+}
+
+/** What should this creature be doing, and how fast? */
+function chooseClip(c, t, model) {
+  const clips = model.clips;
+  const speed = t.speed;
+  if (speed > 0.02) {
+    t.rest = 0;
+    if (clips.run && (c.state === 'flee' || speed > RUN_STRIDE[c.species] * 0.55)) return ['run', speed / RUN_STRIDE[c.species]];
+    if (c.species === 'sheep' && c.state === 'flee' && clips.hop) return ['hop', 1.3];
+    const k = speed / STRIDE[c.species];
+    return [clips.walk ? 'walk' : 'idle', c.state === 'chase' ? Math.max(1.4, k) : k];
+  }
+  // Standing still: pick something to do, and keep at it for a while.
+  if (!t.restClip || t.rest > t.restFor) {
+    const r = Math.random();
+    let clip = 'idle';
+    if (c.species === 'human') clip = r < 0.22 ? 'work' : r < 0.27 ? 'cheer' : 'idle';
+    else if (clips.graze && r < 0.5) clip = 'graze';
+    t.restClip = clip;
+    t.rest = 0;
+    t.restFor = clip === 'idle' ? 4 + Math.random() * 6 : 2.5 + Math.random() * 3;
+  }
+  return [t.restClip, 1];
+}
+
+const tmpColours = [0, 0, 0, 0];
+
+/** Frame rows for a clip at a time: [row, nextRow, blend]. */
+function frameAt(info, time, loop) {
+  const f = Math.max(0, time * info.fps);
+  let i0 = Math.floor(f);
+  let frac = f - i0;
+  let i1;
+  if (loop) {
+    i0 %= info.frames;
+    i1 = (i0 + 1) % info.frames;
+  } else {
+    if (i0 >= info.frames - 1) {
+      i0 = info.frames - 1;
+      frac = 0;
+    }
+    i1 = Math.min(info.frames - 1, i0 + 1);
+  }
+  return [info.start + i0, info.start + i1, frac];
+}
+
+// ---------------------------------------------------------------- view
+
+class ModelBatch {
+  constructor(model, group, shadows) {
+    this.model = model;
+    this.group = group;
+    this.shadows = shadows;
+    this.mesh = null;
+    this.n = 0;
+  }
+
+  ensure(count) {
+    if (this.mesh && this.mesh.instanceMatrix.count >= count) return;
+    const cap = Math.max(32, 2 ** Math.ceil(Math.log2(count + 1)));
+    if (this.mesh) {
+      this.group.remove(this.mesh);
+      this.mesh.dispose();
+    }
+    const geo = this.model.geometry;
+    const mesh = new THREE.InstancedMesh(geo, this.model.material, cap);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.anim = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.mix = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.colours = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    // Instance attributes belong to the geometry, which every batch of this model shares.
+    geo.setAttribute('aAnim', this.anim);
+    geo.setAttribute('aMix', this.mix);
+    geo.setAttribute('aColors', this.colours);
+    mesh.frustumCulled = false;
+    mesh.castShadow = this.shadows;
+    mesh.receiveShadow = true;
+    mesh.customDepthMaterial = this.model.depth;
+    mesh.count = 0;
+    this.mesh = mesh;
+    this.group.add(mesh);
+  }
+
+  begin() {
+    this.n = 0;
+  }
+
+  push(matrix, rows, mix, colours) {
+    const k = this.n++;
+    this.ensure(this.n);
+    this.mesh.setMatrixAt(k, matrix);
+    this.anim.array.set(rows, k * 4);
+    this.mix.array.set(mix, k * 3);
+    this.colours.array.set(colours, k * 4);
+  }
+
+  end() {
+    if (!this.mesh) return;
+    this.mesh.count = this.n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.anim.needsUpdate = true;
+    this.mix.needsUpdate = true;
+    this.colours.needsUpdate = true;
+  }
+}
 
 export class CreatureView {
   constructor(world, data, scene) {
@@ -115,114 +314,172 @@ export class CreatureView {
     this.group = new THREE.Group();
     this.group.name = 'creatures';
     scene.add(this.group);
-    this.material = toonMaterial(
-      { vertexColors: true },
-      {
-        key: 'creatures',
-        brushScale: 3,
-        grain: 0.04,
-        extra: (shader) => {
-          shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', `#include <common>
-              attribute float tint;`)
-            .replace('#include <color_vertex>', `
-              vColor.xyz = color.xyz;
-              #ifdef USE_INSTANCING_COLOR
-                vColor.xyz *= mix(vec3(1.0), instanceColor.xyz, tint);
-              #endif`);
-        },
-      },
-    );
-    this.depth = depthMaterialFor(this.material);
-    this.meshes = {};
+    this.models = null;
+    this.batches = {};
     this.track = new Map();
+    /** Bodies of the recently dead, left to fall and fade. */
+    this.corpses = [];
     this.shadows = true;
+    this.count = 0;
+  }
+
+  setModels(models) {
+    this.models = models;
   }
 
   setShadows(on) {
     this.shadows = on;
-    for (const m of Object.values(this.meshes)) m.castShadow = on;
+    for (const b of Object.values(this.batches)) {
+      b.shadows = on;
+      if (b.mesh) b.mesh.castShadow = on;
+    }
   }
 
-  meshFor(species, count) {
-    let mesh = this.meshes[species];
-    if (mesh && mesh.instanceMatrix.count >= count) return mesh;
-    const cap = Math.max(64, 2 ** Math.ceil(Math.log2(count + 1)));
-    const geo = mesh?.geometry ?? GEOMETRY[species]();
-    if (mesh) {
-      this.group.remove(mesh);
-      mesh.dispose();
-    }
-    mesh = new THREE.InstancedMesh(geo, this.material, cap);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.setColorAt(0, new THREE.Color());
-    mesh.frustumCulled = false;
-    mesh.castShadow = this.shadows;
-    mesh.receiveShadow = true;
-    mesh.customDepthMaterial = this.depth;
-    mesh.count = 0;
-    this.meshes[species] = mesh;
-    this.group.add(mesh);
-    return mesh;
+  batch(name) {
+    let b = this.batches[name];
+    if (!b && this.models?.[name]) b = this.batches[name] = new ModelBatch(this.models[name], this.group, this.shadows);
+    return b;
+  }
+
+  /** A creature has died: keep its body for a moment. */
+  die(c, cause) {
+    const t = this.track.get(c.id);
+    this.track.delete(c.id);
+    if (this.corpses.length > 120) this.corpses.shift();
+    this.corpses.push({ c: { ...c }, cause, t: 0, from: t ? { clip: t.clip, time: t.time } : null, spin: Math.random() < 0.5 ? 1 : -1 });
   }
 
   update(dt) {
-    const bySpecies = {};
-    for (const c of this.world.creatures) (bySpecies[c.species] ??= []).push(c);
+    if (!this.models) return;
+    for (const b of Object.values(this.batches)) b.begin();
     const seen = new Set();
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
     const p = new THREE.Vector3();
     const s = new THREE.Vector3();
-    const col = new THREE.Color();
-    for (const species of Object.keys(GEOMETRY)) {
-      const list = bySpecies[species] ?? [];
-      const mesh = list.length ? this.meshFor(species, list.length) : this.meshes[species];
-      if (!mesh) continue;
-      const [rate, bob] = GAIT[species];
-      const pal = PALETTES[species];
-      list.forEach((c, k) => {
-        seen.add(c.id);
-        let t = this.track.get(c.id);
-        if (!t) {
-          t = { x: c.x, z: c.z, phase: Math.random() * 6, moving: 0, born: 0 };
-          this.track.set(c.id, t);
-        }
-        const moved = Math.hypot(c.x - t.x, c.z - t.z);
-        t.x = c.x;
-        t.z = c.z;
-        t.moving += ((moved > 1e-4 ? 1 : 0) - t.moving) * Math.min(1, dt * 8);
-        t.phase += dt * rate * t.moving;
-        t.born = Math.min(1, t.born + dt * 3);
-        const y = this.data.heightAt(c.x, c.z);
-        const hop = Math.abs(Math.sin(t.phase)) * bob * t.moving;
-        e.set(0, c.dir, Math.sin(t.phase) * 0.08 * t.moving);
-        q.setFromEuler(e);
-        const young = c.age < 360 ? 0.6 + (c.age / 360) * 0.4 : 1;
-        const k2 = young * (0.95 + (c.seed % 100) / 1000) * t.born;
-        p.set(c.x, y + hop, c.z);
-        s.setScalar(k2);
-        m.compose(p, q, s);
-        mesh.setMatrixAt(k, m);
-        col.set(pal[c.seed % pal.length]);
-        mesh.setColorAt(k, col);
-      });
-      mesh.count = list.length;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    const up = new THREE.Vector3(0, 1, 0);
+    const rows = [0, 0, 0, 0];
+    const mix = [0, 0, 0];
+    const step = Math.min(dt, 0.1);
+
+    for (const c of this.world.creatures) {
+      const name = modelNameFor(c);
+      const batch = this.batch(name);
+      if (!batch) continue;
+      const model = batch.model;
+      seen.add(c.id);
+      let t = this.track.get(c.id);
+      if (!t) {
+        t = { x: c.x, z: c.z, speed: 0, clip: 'idle', time: Math.random() * 5, old: null, oldTime: 0, fade: 0, born: 0, rate: 1, rest: 0 };
+        this.track.set(c.id, t);
+      }
+      const moved = Math.hypot(c.x - t.x, c.z - t.z);
+      t.x = c.x;
+      t.z = c.z;
+      if (step > 0) t.speed += (moved / step - t.speed) * Math.min(1, step * 6);
+      t.rest += step;
+      const [want, rate] = chooseClip(c, t, model);
+      const clip = model.clips[want] ? want : 'idle';
+      if (clip !== t.clip) {
+        t.old = t.clip;
+        t.oldTime = t.time;
+        t.fade = 1;
+        t.clip = clip;
+        t.time = clip === 'walk' || clip === 'run' ? t.time : 0;
+      }
+      t.rate += (Math.min(2.6, Math.max(0.5, rate)) - t.rate) * Math.min(1, step * 5);
+      t.time += step * (clip === 'idle' || clip === 'graze' || clip === 'work' || clip === 'cheer' ? 1 : t.rate);
+      t.fade = Math.max(0, t.fade - step / FADE);
+      t.born = Math.min(1, t.born + step * 2.5);
+
+      const [a0, a1, fa] = frameAt(model.clips[clip], t.time, true);
+      rows[0] = a0;
+      rows[1] = a1;
+      mix[0] = fa;
+      mix[2] = 0;
+      if (t.fade > 0 && t.old && model.clips[t.old]) {
+        const [b0, b1, fb] = frameAt(model.clips[t.old], t.oldTime, true);
+        rows[2] = b0;
+        rows[3] = b1;
+        mix[1] = fb;
+        mix[2] = t.fade * t.fade * (3 - 2 * t.fade);
+      }
+
+      const young = c.age < DAYS_PER_YEAR * (c.species === 'human' ? 16 : 1.5)
+        ? 0.55 + 0.45 * Math.min(1, c.age / (DAYS_PER_YEAR * (c.species === 'human' ? 16 : 1.5)))
+        : 1;
+      const k = young * (0.94 + (c.seed % 97) / 800) * (0.3 + 0.7 * t.born);
+      p.set(c.x, this.data.heightAt(c.x, c.z), c.z);
+      q.setFromAxisAngle(up, c.dir);
+      s.setScalar(k);
+      m.compose(p, q, s);
+      batch.push(m, rows, mix, coloursFor(c, tmpColours));
+    }
+
+    this.drawCorpses(step, m, q, p, s, rows, mix);
+    this.count = 0;
+    for (const b of Object.values(this.batches)) {
+      b.end();
+      this.count += b.n;
     }
     if (this.track.size > seen.size + 64) {
       for (const id of this.track.keys()) if (!seen.has(id)) this.track.delete(id);
     }
   }
 
-  dispose() {
-    for (const m of Object.values(this.meshes)) {
-      m.geometry.dispose();
-      m.dispose();
-    }
-    this.scene.remove(this.group);
-    this.material.dispose();
+  drawCorpses(step, m, q, p, s, rows, mix) {
+    const LIE = 5;
+    const SINK = 2.5;
+    const fwd = new THREE.Vector3();
+    const tilt = new THREE.Quaternion();
+    this.corpses = this.corpses.filter((d) => {
+      d.t += step;
+      const c = d.c;
+      const batch = this.batch(modelNameFor(c));
+      if (!batch || d.t > LIE + SINK) return false;
+      const model = batch.model;
+      const own = model.clips.die ?? (c.species === 'human' ? model.clips.fall : null);
+      let fall = 0;
+      if (own) {
+        const [a0, a1, fa] = frameAt(own, d.t, false);
+        rows[0] = a0;
+        rows[1] = a1;
+        mix[0] = fa;
+        mix[2] = 0;
+        // People sag to their knees, then topple over.
+        if (!model.clips.die) fall = smooth((d.t - 0.7) / 0.6);
+      } else {
+        const info = d.from && model.clips[d.from.clip] ? model.clips[d.from.clip] : model.clips.idle;
+        const [a0, a1, fa] = frameAt(info, d.from?.time ?? 0, true);
+        rows[0] = a0;
+        rows[1] = a1;
+        mix[0] = fa;
+        mix[2] = 0;
+        fall = smooth(d.t / 0.55);
+      }
+      const sink = Math.max(0, d.t - LIE) / SINK;
+      const young = c.age < DAYS_PER_YEAR * 1.5 && c.species !== 'human' ? 0.7 : 1;
+      const k = young * (0.94 + (c.seed % 97) / 800);
+      // Fall onto one side about the line the body faces along.
+      fwd.set(Math.sin(c.dir), 0, Math.cos(c.dir));
+      tilt.setFromAxisAngle(fwd, fall * (Math.PI / 2) * 0.92 * d.spin);
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.dir).premultiply(tilt);
+      const side = fall * model.height * 0.16 * k;
+      p.set(c.x, this.data.heightAt(c.x, c.z) + side - sink * model.height * 0.5 * k, c.z);
+      s.setScalar(k);
+      m.compose(p, q, s);
+      batch.push(m, rows, mix, coloursFor(c, tmpColours));
+      return true;
+    });
   }
+
+  dispose() {
+    for (const b of Object.values(this.batches)) b.mesh?.dispose();
+    this.scene.remove(this.group);
+  }
+}
+
+function smooth(x) {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
 }

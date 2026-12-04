@@ -232,7 +232,8 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
 
 function onDeath({ creature: c, cause }) {
   const cam = view.camera.position;
-  if ((c.x - cam.x) ** 2 + (c.z - cam.z) ** 2 < 220 * 220) {
+  view.creatures?.die(c, cause);
+  if ((cause === 'drowned' || cause === 'burned' || cause === 'lightning') && (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2 < 220 * 220) {
     const color = cause === 'burned' || cause === 'lightning' ? 0x3a3430 : cause === 'drowned' ? 0xbfe3ff : 0xf0e6d2;
     view.effects.puff(c.x, Math.max(0, view.data.heightAt(c.x, c.z)), c.z, color, 0.55, 0.7);
   }

@@ -1,0 +1,49 @@
+<!doctype html>
+<html><body style="margin:0;background:#8fb0c8">
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.min.js", "three/addons/": "/vendor/addons/" } }</script>
+<script type="module">
+// A test bench for the baked creatures: /tools/bake-creatures/view.html?clip=walk
+import * as THREE from 'three';
+import { CreatureView, loadCreatureModels } from '/src/render/life.js';
+import { sharedUniforms } from '/src/render/shaders.js';
+const q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+document.body.append(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#9cc0d8');
+scene.add(new THREE.HemisphereLight('#dfeeff', '#6b7a4a', 2.2));
+const sun = new THREE.DirectionalLight('#fff3dd', 2.6);
+sun.position.set(3, 6, 4);
+sun.castShadow = true;
+sun.shadow.camera.left = sun.shadow.camera.bottom = -6;
+sun.shadow.camera.right = sun.shadow.camera.top = 6;
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#7fa046' }));
+ground.receiveShadow = true;
+scene.add(ground);
+const species = (q.get('species') ?? 'human,human,human,human,human,human,sheep,deer,wolf').split(',');
+const world = { creatures: species.map((s, i) => ({ id: i, species: s, x: 0, z: (i - (species.length - 1) / 2) * 0.9, dir: +(q.get('dir') ?? 0.5), seed: +(q.get('seed') ?? 0) + i * 1 + (s === 'human' ? i * 6 : 0), age: 9000, state: q.get('state') ?? 'wander' })) };
+// Humans pick their model from seed % 6: make sure each shows once.
+world.creatures.forEach((c, i) => c.species === 'human' && (c.seed = i + 6 * (+(q.get('seed') ?? 0) + i * 7)));
+const view = new CreatureView(world, { heightAt: () => 0 }, scene);
+view.setModels(await loadCreatureModels('/assets/creatures.json'));
+const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 100);
+cam.position.set(+(q.get('cx') ?? 0), +(q.get('cy') ?? 1.4), +(q.get('cz') ?? 5));
+cam.lookAt(0, 0.3, 0);
+const speed = +(q.get('speed') ?? 0);
+window.step = (seconds, frames = 10) => {
+  for (let i = 0; i < frames; i++) {
+    for (const c of world.creatures) c.x += speed * seconds / frames * 0; // stay in place; fake speed below
+    for (const c of world.creatures) view.track.get(c.id) && (view.track.get(c.id).speed = speed);
+    if (q.get('clip')) for (const c of world.creatures) { const t = view.track.get(c.id); if (t) { t.restClip = q.get('clip'); t.rest = 0; t.restFor = 1e9; } }
+    view.update(seconds / frames);
+  }
+  sharedUniforms.uTime.value += seconds;
+  renderer.render(scene, cam);
+};
+window.kill = () => { for (const c of world.creatures) view.die(c, 'test'); world.creatures = []; };
+window.step(0.01, 1);
+window.ready = true;
+</script></body></html>

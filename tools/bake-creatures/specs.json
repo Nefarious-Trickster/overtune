@@ -1,0 +1,392 @@
+{
+ "roleSets": {
+  "human": {
+   "Skin": [
+    "skin",
+    "#ffffff"
+   ],
+   "Face": [
+    "fixed",
+    "#2b211c"
+   ],
+   "Hair": [
+    "hair",
+    "#ffffff"
+   ]
+  }
+ },
+ "clipSets": {
+  "human": {
+   "idle": [
+    "Idle",
+    12
+   ],
+   "walk": [
+    "Walk",
+    24
+   ],
+   "carry": [
+    "Walk_Carry",
+    24
+   ],
+   "work": [
+    "PickUp",
+    20
+   ],
+   "cheer": [
+    "Victory",
+    20
+   ],
+   "fight": [
+    "Punch",
+    24
+   ],
+   "fall": [
+    "Defeat",
+    16,
+    false
+   ]
+  }
+ },
+ "models": [
+  {
+   "name": "worker_m",
+   "species": "human",
+   "file": "Worker_Male.fbx",
+   "height": 0.62,
+   "roleSet": "human",
+   "clipSet": "human",
+   "roles": {
+    "Shirt": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Vest": [
+     "clothB",
+     "#ffffff"
+    ],
+    "Pants": [
+     "fixed",
+     "#4b3d30"
+    ],
+    "Hat": [
+     "fixed",
+     "#b39a5e"
+    ]
+   }
+  },
+  {
+   "name": "worker_f",
+   "species": "human",
+   "file": "Worker_Female.fbx",
+   "height": 0.6,
+   "roleSet": "human",
+   "clipSet": "human",
+   "roles": {
+    "Shirt": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Vest": [
+     "clothB",
+     "#ffffff"
+    ],
+    "Pants": [
+     "fixed",
+     "#4b3d30"
+    ],
+    "Hat": [
+     "fixed",
+     "#b39a5e"
+    ]
+   }
+  },
+  {
+   "name": "viking_m",
+   "species": "human",
+   "file": "Viking_Male.fbx",
+   "height": 0.66,
+   "roleSet": "human",
+   "clipSet": "human",
+   "roles": {
+    "Main": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Light": [
+     "fixed",
+     "#9c8064"
+    ],
+    "Pants": [
+     "clothB",
+     "#ffffff"
+    ]
+   }
+  },
+  {
+   "name": "viking_f",
+   "species": "human",
+   "file": "Viking_Female.fbx",
+   "height": 0.62,
+   "roleSet": "human",
+   "clipSet": "human",
+   "roles": {
+    "Main": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Light": [
+     "fixed",
+     "#9c8064"
+    ],
+    "Pants": [
+     "clothB",
+     "#ffffff"
+    ]
+   }
+  },
+  {
+   "name": "peasant_m",
+   "species": "human",
+   "file": "Casual_Male.fbx",
+   "height": 0.62,
+   "roleSet": "human",
+   "clipSet": "human",
+   "roles": {
+    "Shirt": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Pants": [
+     "clothB",
+     "#ffffff"
+    ],
+    "Belt": [
+     "fixed",
+     "#4a3422"
+    ]
+   }
+  },
+  {
+   "name": "peasant_f",
+   "species": "human",
+   "file": "Casual_Female.fbx",
+   "height": 0.6,
+   "roleSet": "human",
+   "clipSet": "human",
+   "roles": {
+    "Shirt": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Pants": [
+     "clothB",
+     "#ffffff"
+    ],
+    "Belt": [
+     "fixed",
+     "#4a3422"
+    ]
+   }
+  },
+  {
+   "name": "sheep",
+   "species": "sheep",
+   "file": "Sheep.fbx",
+   "height": 0.4,
+   "facing": [
+    "Hips",
+    "Head"
+   ],
+   "roles": {
+    "White": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Black": [
+     "fixed",
+     "#2d2826"
+    ]
+   },
+   "clips": {
+    "idle": [
+     "Idle",
+     10
+    ],
+    "walk": [
+     "procedural-walk",
+     24,
+     true,
+     {
+      "period": 0.8,
+      "swing": 0.42,
+      "knee": 0.3,
+      "legs": [
+       [
+        "BackUpLegL",
+        "BackLowLegL",
+        0,
+        false
+       ],
+       [
+        "FrontUpLegL",
+        "FrontLowLegL",
+        0.25,
+        true
+       ],
+       [
+        "BackUpLegR",
+        "BackLowLegR",
+        0.5,
+        false
+       ],
+       [
+        "FrontUpLegR",
+        "FrontLowLegR",
+        0.75,
+        true
+       ]
+      ]
+     }
+    ],
+    "hop": [
+     "Jump",
+     20,
+     false
+    ]
+   }
+  },
+  {
+   "name": "deer",
+   "species": "deer",
+   "file": "doe/deer-female-mesh.fbx",
+   "animFiles": [
+    "doe/deer-female-anim-idle.fbx",
+    "doe/deer-female-anim-run.fbx",
+    "doe/deer-female-anim-die.fbx"
+   ],
+   "height": 0.62,
+   "facing": [
+    "Hip",
+    "Head"
+   ],
+   "textures": {
+    "body": "doe/doe-body.png",
+    "head": "doe/doe-head.png"
+   },
+   "roles": {
+    "body": [
+     "clothA",
+     "#ffffff"
+    ],
+    "head": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Eye": [
+     "fixed",
+     "#17110d"
+    ]
+   },
+   "clips": {
+    "idle": [
+     "Idle",
+     12,
+     true,
+     {
+      "from": 0,
+      "to": 6
+     }
+    ],
+    "graze": [
+     "Idle",
+     12,
+     true,
+     {
+      "from": 6,
+      "to": 14
+     }
+    ],
+    "walk": [
+     "procedural-walk",
+     24,
+     true,
+     {
+      "period": 1.0,
+      "swing": 0.38,
+      "knee": 0.45,
+      "legs": [
+       [
+        "Backleg_L",
+        "Backleg_L001",
+        0,
+        false
+       ],
+       [
+        "Frontleg_L",
+        "Frontleg_L001",
+        0.25,
+        true
+       ],
+       [
+        "Backleg_R",
+        "Backleg_R001",
+        0.5,
+        false
+       ],
+       [
+        "Frontleg_R",
+        "Frontleg_R001",
+        0.75,
+        true
+       ]
+      ]
+     }
+    ],
+    "run": [
+     "Run",
+     30
+    ],
+    "die": [
+     "Die",
+     24,
+     false
+    ]
+   },
+   "ramp": {
+    "stops": [
+     "#3a2414",
+     "#7a4a26",
+     "#a8723f",
+     "#d4a874",
+     "#f3e6d2"
+    ],
+    "gain": 2.2,
+    "amount": 0.75
+   }
+  },
+  {
+   "name": "wolf",
+   "species": "wolf",
+   "file": "Wolf.fbx",
+   "height": 0.4,
+   "yaw": 1.5708,
+   "roles": {
+    "Wolf": [
+     "clothA",
+     "#ffffff"
+    ]
+   },
+   "clips": {
+    "idle": [
+     "Idle",
+     16
+    ],
+    "walk": [
+     "Walking",
+     24
+    ]
+   }
+  }
+ ]
+}

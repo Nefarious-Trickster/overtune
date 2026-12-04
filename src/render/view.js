@@ -12,7 +12,7 @@ import { Flora } from './flora.js';
 import { loadNatureAssets } from './assets.js';
 import { PostStack } from './post.js';
 import { COLORS } from './palette.js';
-import { CreatureView } from './life.js';
+import { CreatureView, loadCreatureModels } from './life.js';
 import { Effects } from './effects.js';
 import { CHUNK } from './terrain.js';
 
@@ -68,6 +68,11 @@ export class WorldView {
     loadNatureAssets().then((a) => {
       this.assets = a;
       if (a && this.flora) this.flora.setAssets(a);
+    });
+    this.creatureModels = null;
+    loadCreatureModels().then((m) => {
+      this.creatureModels = m;
+      if (m) this.creatures?.setModels(m);
     });
     this.world = null;
     this.overlayKey = null;
@@ -132,6 +137,7 @@ export class WorldView {
     this.water = new Water(world, this.scene);
     this.creatures = new CreatureView(world, this.data, this.scene);
     this.creatures.setShadows(this.quality.shadows > 0);
+    if (this.creatureModels) this.creatures.setModels(this.creatureModels);
     this.dirtyHeight = null;
     this.dirtyChunks.clear();
     this.dirtyFlora = null;
