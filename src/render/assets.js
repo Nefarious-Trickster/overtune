@@ -109,7 +109,7 @@ function rounder(geometry) {
 let pending = null;
 
 /** Load once; resolves to { models: { name: { parts, family } } } or null on failure. */
-export function loadNatureAssets(url = 'assets/nature.glb') {
+export function loadNatureAssets(url = 'assets/nature.gltf.json') {
   if (pending) return pending;
   pending = new GLTFLoader()
     .loadAsync(url)
