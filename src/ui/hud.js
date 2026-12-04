@@ -1,0 +1,175 @@
+// In-world HUD: date and time controls, overlays and legend, the cell inspector,
+// minimap, hints and debug stats.
+import { $, el } from './dom.js';
+import { Minimap } from './minimap.js';
+import { OVERLAYS } from '../render/overlays.js';
+import { SPEEDS, describeDate } from '../sim/simulation.js';
+import { BIOMES, METRES_PER_UNIT, tempToCelsius } from '../sim/biomes.js';
+import { Surface } from '../sim/world.js';
+
+const SPEED_ICONS = ['❚❚', '▶', '▶▶', '▶▶▶'];
+
+function floraWord(f, biome) {
+  if (f < 0.04) return 'Bare';
+  if (f < 0.2) return 'Sparse';
+  if (f < 0.55) return biome === 'Swamp' ? 'Overgrown' : 'Scattered woods';
+  return 'Dense woods';
+}
+
+export class Hud {
+  constructor(view) {
+    this.view = view;
+    this.sim = null;
+    this.minimap = new Minimap($('minimap'));
+    this.mouse = { x: -1, y: -1, inside: false };
+    this.debug = false;
+    this.lastDate = '';
+    this.frames = 0;
+    this.fpsTime = 0;
+    this.fps = 0;
+
+    const speeds = $('speeds');
+    SPEEDS.forEach((s, i) => {
+      speeds.append(el('button', { 'data-i': i, title: `${s.name}${i === 0 ? ' (Space)' : ''}`, onclick: () => this.sim?.setSpeed(i) }, SPEED_ICONS[i]));
+    });
+
+    const ov = $('ov-buttons');
+    for (const o of OVERLAYS) {
+      ov.append(el('button', { 'data-k': o.key, title: `${o.name} overlay (${o.hotkey})`, onclick: () => this.toggleOverlay(o.key) },
+        o.name, el('kbd', {}, o.hotkey)));
+    }
+
+    const canvas = view.canvas;
+    canvas.addEventListener('pointermove', (e) => {
+      this.mouse.x = e.clientX;
+      this.mouse.y = e.clientY;
+      this.mouse.inside = true;
+    });
+    canvas.addEventListener('pointerleave', () => (this.mouse.inside = false));
+  }
+
+  attach(sim) {
+    this.sim = sim;
+    this.lastDate = '';
+    this.refreshSpeed();
+    sim.on((type) => {
+      if (type === 'speed') this.refreshSpeed();
+    });
+    $('hud-name').textContent = sim.world.name;
+    this.minimap.setWorld(this.view);
+    if (this.view.overlayKey) this.minimap.setWorld(this.view, this.view.overlayTex);
+    this.refreshOverlay();
+  }
+
+  refreshSpeed() {
+    const i = this.sim?.speedIndex ?? 0;
+    for (const b of $('speeds').children) b.classList.toggle('on', Number(b.dataset.i) === i);
+  }
+
+  toggleOverlay(key) {
+    const next = this.view.overlayKey === key ? null : key;
+    this.view.setOverlay(next);
+    this.minimap.setWorld(this.view, this.view.overlayTex);
+    this.refreshOverlay();
+  }
+
+  refreshOverlay() {
+    const key = this.view.overlayKey;
+    for (const b of $('ov-buttons').children) b.classList.toggle('on', b.dataset.k === key);
+    const legend = $('legend');
+    legend.replaceChildren();
+    const o = OVERLAYS.find((x) => x.key === key);
+    legend.hidden = !o;
+    if (o) {
+      for (const item of o.legend()) {
+        legend.append(el('span', {}, el('i', { style: `background:${item.color}` }), item.label));
+      }
+    }
+  }
+
+  showHint(text, ms = 9000) {
+    const h = $('hint');
+    h.textContent = text;
+    h.classList.remove('gone');
+    clearTimeout(this.hintTimer);
+    this.hintTimer = setTimeout(() => h.classList.add('gone'), ms);
+  }
+
+  toggleDebug() {
+    this.debug = !this.debug;
+    $('debug').hidden = !this.debug;
+  }
+
+  update(dt) {
+    const w = this.view.world;
+    if (!w || !this.sim) return;
+    const date = describeDate(w.day).text;
+    if (date !== this.lastDate) {
+      $('hud-date').textContent = date;
+      this.lastDate = date;
+    }
+    this.minimap.draw();
+    this.updateInspect();
+
+    this.frames++;
+    this.fpsTime += dt;
+    if (this.fpsTime >= 0.5) {
+      this.fps = Math.round(this.frames / this.fpsTime);
+      this.frames = 0;
+      this.fpsTime = 0;
+      if (this.debug) {
+        const s = this.view.stats();
+        const c = this.view.controls.cur;
+        $('debug').textContent =
+          `${this.fps} fps\ndraw calls ${s.calls}\ntriangles ${(s.triangles / 1000).toFixed(0)}k\nchunks ${s.chunks}\n` +
+          `cam ${c.x.toFixed(0)},${c.z.toFixed(0)} zoom ${c.dist.toFixed(0)}\nday ${w.day}`;
+      }
+    }
+  }
+
+  updateInspect() {
+    const box = $('inspect');
+    if (!this.mouse.inside || this.view.controls.dragging) {
+      box.hidden = true;
+      return;
+    }
+    const hit = this.view.pick(this.mouse.x, this.mouse.y);
+    if (!hit || hit.outside) {
+      box.hidden = true;
+      return;
+    }
+    const w = this.view.world;
+    const cell = w.describeCell(Math.round(hit.x), Math.round(hit.z));
+    if (!cell) {
+      box.hidden = true;
+      return;
+    }
+    const biome = BIOMES[cell.biome];
+    const rows = [];
+    let title = biome.name;
+    if (cell.surface & Surface.LAVA) {
+      title = 'Molten Lava';
+      rows.push(['Heat', 'Searing']);
+    }
+    if (cell.height <= 0) {
+      if (cell.surface & Surface.LAKE) title = 'Lake';
+      else title = cell.height < -8 ? 'Deep Sea' : 'Shallows';
+      rows.push(['Depth', `${Math.round(-cell.height * METRES_PER_UNIT)} m`]);
+    } else {
+      rows.push(['Elevation', `${Math.round(cell.height * METRES_PER_UNIT)} m`]);
+      rows.push(['Growth', floraWord(cell.flora, biome.name)]);
+    }
+    rows.push(['Temperature', `${tempToCelsius(cell.temperature)} °C`]);
+    if (cell.height > 0) rows.push(['Moisture', `${Math.round(cell.moisture * 100)}%`]);
+    rows.push(['Location', `${cell.x}, ${cell.z}`]);
+    const key = title + rows.map((r) => r.join(':')).join('|');
+    if (key !== this.inspectKey) {
+      this.inspectKey = key;
+      box.replaceChildren(
+        el('h3', {}, title),
+        el('dl', {}, rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+      );
+    }
+    box.hidden = false;
+  }
+}

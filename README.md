@@ -1,0 +1,83 @@
+# Genesis
+
+A single-player 3D fantasy-medieval god sim for the browser. Shape a world, watch civilizations grow from tribes, and later step into it as a mortal in first person.
+
+**One simulation, two lenses:** the world runs the same whether you act as a god or live as a citizen.
+
+## Status
+
+Built in phases; each one is playable before the next begins.
+
+| Phase | Scope | State |
+|---|---|---|
+| 1 | World and camera | **Done** |
+| 2 | Hotbar and basic powers | Next |
+| 3 | People and tribes | |
+| 4 | More races and civilizations | |
+| 5 | Creatures, disasters, history | |
+| 6 | Guided intro and sandbox polish | |
+| 7 | Detail conversion and first person | |
+| 8 | Citizen basics | |
+| 9 | War | |
+| 10 | Divine mode, expeditions, music, polish | |
+
+### Phase 1 includes
+
+- **World creation:** random from a seed, seed plus sliders (land, mountains, climate), or a blank ocean. Four sizes from 256 to 768 cells across.
+- **Flat map ringed by ocean** with the six biome families: grassland and forest, mountains and hills, desert and badlands, snow/tundra/ice, swamp, and volcanoes with lava. Inland lakes are told apart from the open sea.
+- **Stylized painted look:** banded toon lighting with brushy band edges, soft biome blends, painted water with shore foam, sky, drifting clouds, and trees, cacti and rocks generated in code.
+- **God camera:** pan, zoom toward the cursor, rotate, tilt, minimap.
+- **Chunk streaming with level of detail:** the map is split into 32-cell chunks that load, unload and change detail with distance; plants appear only up close.
+- **Inspect and debug overlays:** hover any cell for biome, elevation, temperature, moisture and growth; overlays for biomes, elevation, temperature and moisture; F3 for render stats.
+- **Time:** pause, normal, fast and ultra-fast, with years and seasons.
+- **Saving:** multiple named slots in the browser, plus export and import as `.genesis` files (gzip-compressed). A chronicle of world events is stored from the start.
+
+## Running it
+
+ES modules and a web worker need a web server rather than opening the file directly:
+
+```bash
+python3 -m http.server 8080
+```
+
+Then open http://localhost:8080.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| W A S D or arrows | Move (Shift for faster) |
+| Mouse wheel, + − | Zoom toward the cursor |
+| Right-drag | Grab and pan the land |
+| Middle-drag, Q E R F | Rotate and tilt |
+| H | Overview of the whole world |
+| Space | Pause or resume time |
+| , . | Slower or faster time |
+| B L T M | Overlays: biomes, elevation, temperature, moisture |
+| Click the minimap | Fly there |
+| Ctrl S | Save |
+| Esc | Menu |
+| F3 | Debug stats |
+
+## Project layout
+
+The simulation never imports rendering code, so its logic could later move to a desktop engine.
+
+```
+src/sim/      World state, generation, biome rules, clock (pure JS, runs in Node)
+src/render/   three.js view: terrain chunks, water, sky, plants, camera, overlays
+src/ui/       Menus, HUD, minimap
+src/io/       Save slots (IndexedDB) and file export/import
+vendor/       three.js
+tests/        Simulation tests
+```
+
+## Tests
+
+```bash
+npm test
+```
+
+Runs the simulation tests under Node (no dependencies to install): determinism, ocean edges, biome coverage, sliders, blank ocean, volcanoes, lakes, save round trips and the clock.
+
+See [CREDITS.md](CREDITS.md) for third-party code and fonts.

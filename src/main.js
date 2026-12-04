@@ -1,0 +1,455 @@
+// Genesis entry point: menus, the game lifecycle and the main loop.
+import { WorldView } from './render/view.js';
+import { Hud } from './ui/hud.js';
+import { $, el, toast, showModal, hideModal, topModal, cancelTopModal, askText, confirmBox } from './ui/dom.js';
+import { World, WORLD_SIZES } from './sim/world.js';
+import { generateWorld, resolveParams } from './sim/worldgen.js';
+import { Simulation, describeDate } from './sim/simulation.js';
+import { randomSeedString } from './sim/rng.js';
+import { OVERLAYS } from './render/overlays.js';
+import * as saves from './io/saves.js';
+
+const TITLE_SEED = 'raven-crown-7031';
+
+const view = new WorldView($('view'));
+const hud = new Hud(view);
+
+const game = {
+  mode: 'title', // 'title' | 'playing'
+  world: null,
+  sim: null,
+  slotId: null,
+  slotName: null,
+  savedDay: null,
+  unsaved: false,
+  menuSpeed: null,
+  lastSpeed: 1,
+};
+
+// ---------------------------------------------------------------- generation
+
+let worker = null;
+let jobId = 0;
+
+function generate(params, onProgress) {
+  return new Promise((resolve, reject) => {
+    if (!worker) {
+      try {
+        worker = new Worker(new URL('./sim/worldgen.worker.js', import.meta.url), { type: 'module' });
+      } catch {
+        worker = false;
+      }
+    }
+    if (!worker) {
+      // No module workers: generate on this thread.
+      setTimeout(() => {
+        try {
+          resolve(generateWorld(params, onProgress));
+        } catch (e) {
+          reject(e);
+        }
+      }, 30);
+      return;
+    }
+    const id = ++jobId;
+    const onMessage = (e) => {
+      const m = e.data;
+      if (m.id !== id) return;
+      if (m.type === 'progress') onProgress(m.fraction, m.label);
+      else {
+        worker.removeEventListener('message', onMessage);
+        worker.removeEventListener('error', onError);
+        if (m.type === 'done') resolve(World.fromMessage(m.world));
+        else reject(new Error(m.message));
+      }
+    };
+    const onError = (e) => {
+      worker.removeEventListener('message', onMessage);
+      worker.removeEventListener('error', onError);
+      worker.terminate();
+      worker = false;
+      e.preventDefault?.();
+      // Fall back to the main thread.
+      try {
+        resolve(generateWorld(params, onProgress));
+      } catch (err) {
+        reject(err);
+      }
+    };
+    worker.addEventListener('message', onMessage);
+    worker.addEventListener('error', onError);
+    worker.postMessage({ id, params });
+  });
+}
+
+function showLoading(title) {
+  $('loading-title').textContent = title;
+  $('loading-fill').style.width = '0%';
+  $('loading-label').innerHTML = '&nbsp;';
+  $('loading').hidden = false;
+}
+
+function setLoading(fraction, label) {
+  $('loading-fill').style.width = `${Math.round(fraction * 100)}%`;
+  if (label) $('loading-label').textContent = `${label}…`;
+}
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+
+// ---------------------------------------------------------------- title
+
+async function showTitle() {
+  game.mode = 'title';
+  game.world = null;
+  game.sim = null;
+  game.slotId = null;
+  document.body.classList.add('at-title');
+  $('title').hidden = false;
+  $('hud').hidden = true;
+  view.setOverlay(null);
+  refreshContinue();
+  if (!showTitle.world) {
+    showTitle.world = await generate({ seed: TITLE_SEED, size: 'small', mode: 'random', name: 'Genesis' }, () => {});
+  }
+  if (game.mode !== 'title') return;
+  view.setWorld(showTitle.world, { x: 128, z: 140, dist: 120, yaw: 0.6, pitch: 0.5 });
+  view.controls.enabled = false;
+}
+
+async function refreshContinue() {
+  try {
+    const slots = await saves.listSlots();
+    const btn = $('btn-continue');
+    btn.hidden = !slots.length;
+    if (slots.length) {
+      $('continue-name').textContent = `${slots[0].name} · ${describeDate(slots[0].day).text}`;
+      btn.onclick = () => loadFromSlot(slots[0].id);
+    }
+  } catch {
+    $('btn-continue').hidden = true;
+  }
+}
+
+// ---------------------------------------------------------------- new world
+
+const sizeSeg = $('nw-size');
+WORLD_SIZES.forEach((s, i) => {
+  sizeSeg.append(el('label', {},
+    el('input', { type: 'radio', name: 'size', value: s.key, checked: i === 1 }),
+    el('b', {}, s.name), el('small', {}, `${s.cells} × ${s.cells}`)));
+});
+
+function syncNewWorldForm() {
+  const mode = new FormData($('new-form')).get('mode');
+  $('nw-sliders').classList.toggle('disabled', mode !== 'custom');
+  $('nw-seed-row').classList.toggle('disabled', mode === 'blank');
+  $('nw-seed').disabled = mode === 'blank';
+  $('nw-dice').disabled = mode === 'blank';
+}
+
+$('new-form').addEventListener('change', syncNewWorldForm);
+$('nw-dice').onclick = () => ($('nw-seed').value = randomSeedString());
+
+function openNewWorld() {
+  $('nw-seed').value = randomSeedString();
+  syncNewWorldForm();
+  showModal('new-world');
+}
+
+$('new-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const params = {
+    name: $('nw-name').value.trim() || 'Unnamed World',
+    seed: $('nw-seed').value.trim() || randomSeedString(),
+    size: f.get('size'),
+    mode: f.get('mode'),
+    land: $('nw-land').value / 100,
+    mountains: $('nw-mountains').value / 100,
+    climate: $('nw-climate').value / 100,
+  };
+  if (!(await leaveCurrentWorld())) return;
+  hideModal('new-world');
+  hideModal('pause');
+  showLoading(params.mode === 'blank' ? 'Filling the sea' : 'Shaping the world');
+  try {
+    const world = await generate(resolveParams(params), setLoading);
+    setLoading(1, 'Painting the land');
+    await nextFrame();
+    startGame(world, { slotId: null, isNew: true });
+  } catch (err) {
+    console.error(err);
+    toast(`The world could not be made: ${err.message}`, { error: true, ms: 6000 });
+  } finally {
+    $('loading').hidden = true;
+  }
+});
+
+// ---------------------------------------------------------------- game
+
+function startGame(world, { slotId = null, slotName = null, camera = null, isNew = false } = {}) {
+  game.mode = 'playing';
+  game.world = world;
+  game.sim = new Simulation(world);
+  game.slotId = slotId;
+  game.slotName = slotName;
+  game.savedDay = slotId ? world.day : null;
+  game.unsaved = !slotId;
+  game.menuSpeed = null;
+  game.lastSpeed = 1;
+  document.body.classList.remove('at-title');
+  $('title').hidden = true;
+  $('hud').hidden = false;
+  view.setWorld(world, camera);
+  view.controls.enabled = true;
+  hud.attach(game.sim);
+  game.sim.on((type) => {
+    if (type === 'speed' && game.sim.speedIndex > 0) game.lastSpeed = game.sim.speedIndex;
+  });
+  if (isNew) {
+    const last = world.chronicle[world.chronicle.length - 1];
+    if (last) toast(last.text, { ms: 4500 });
+  }
+  hud.showHint('W A S D to move · Wheel to zoom · Right-drag to pan · Middle-drag to rotate · Esc for menu');
+  $('view').focus();
+}
+
+function isDirty() {
+  return game.mode === 'playing' && (game.unsaved || game.world.day !== game.savedDay);
+}
+
+/** Ask before throwing away unsaved progress. Resolves true to continue. */
+async function leaveCurrentWorld() {
+  if (!isDirty()) return true;
+  return confirmBox('Leave this world?', `${game.world.name} has changes that are not saved. They will be lost.`, 'Leave without saving');
+}
+
+async function save(asNew = false) {
+  if (game.mode !== 'playing') return;
+  const w = game.world;
+  let id = asNew ? null : game.slotId;
+  let name = game.slotName || w.name;
+  if (!id) {
+    const typed = await askText('Save World', 'Name this save.', name, 'Save');
+    if (!typed) return;
+    name = typed;
+  }
+  try {
+    const meta = await saves.saveSlot(w, {
+      id,
+      name,
+      thumb: hud.minimap.thumbnail(),
+      extra: { camera: view.controls.getState() },
+    });
+    game.slotId = meta.id;
+    game.slotName = meta.name;
+    game.savedDay = w.day;
+    game.unsaved = false;
+    toast(`Saved “${meta.name}”`);
+  } catch (err) {
+    console.error(err);
+    toast(`Saving failed: ${err.message}. Try exporting to a file instead.`, { error: true, ms: 7000 });
+  }
+}
+
+async function exportCurrent() {
+  if (game.mode !== 'playing') return;
+  try {
+    const name = await saves.exportWorld(game.world);
+    toast(`Exported ${name}`);
+  } catch (err) {
+    toast(`Export failed: ${err.message}`, { error: true });
+  }
+}
+
+async function loadFromSlot(id) {
+  if (!(await leaveCurrentWorld())) return;
+  hideModal('load');
+  hideModal('pause');
+  showLoading('Remembering the world');
+  setLoading(0.4, 'Reading the chronicle');
+  try {
+    const { world, meta } = await saves.loadSlot(id);
+    setLoading(0.9, 'Painting the land');
+    await nextFrame();
+    startGame(world, { slotId: meta.id, slotName: meta.name, camera: meta.extra?.camera });
+    toast(`Loaded “${meta.name}”`);
+  } catch (err) {
+    console.error(err);
+    toast(`Could not load that world: ${err.message}`, { error: true, ms: 6000 });
+  } finally {
+    $('loading').hidden = true;
+  }
+}
+
+async function openLoad() {
+  const list = $('slot-list');
+  list.replaceChildren();
+  let slots = [];
+  try {
+    slots = await saves.listSlots();
+  } catch (err) {
+    toast(`Saved worlds are unavailable: ${err.message}`, { error: true });
+  }
+  $('slot-empty').hidden = slots.length > 0;
+  for (const s of slots) {
+    const when = new Date(s.savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const size = WORLD_SIZES.find((z) => z.cells === s.cells)?.name ?? `${s.cells}`;
+    list.append(el('li', {},
+      s.thumb ? el('img', { src: s.thumb, alt: '' }) : el('div', { class: 'noimg' }),
+      el('div', {}, el('b', {}, s.name), el('small', {}, `${describeDate(s.day).text} · ${size} · saved ${when}`)),
+      el('div', { class: 'acts' },
+        el('button', { class: 'primary', onclick: () => loadFromSlot(s.id) }, 'Load'),
+        el('button', {
+          class: 'danger', title: 'Delete this save',
+          onclick: async () => {
+            const ok = await confirmBox('Delete save?', `“${s.name}” will be deleted from this browser. This cannot be undone.`, 'Delete');
+            if (!ok) return;
+            await saves.deleteSlot(s.id);
+            if (game.slotId === s.id) {
+              game.slotId = null;
+              game.unsaved = true;
+            }
+            hideModal('load');
+            openLoad();
+            refreshContinue();
+          },
+        }, 'Delete'))));
+  }
+  showModal('load');
+}
+
+$('import-file').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!(await leaveCurrentWorld())) return;
+  hideModal('load');
+  hideModal('pause');
+  showLoading('Opening the world');
+  setLoading(0.5, 'Reading the file');
+  try {
+    const world = await saves.importWorldFile(file);
+    await nextFrame();
+    startGame(world, { slotId: null });
+    toast(`Imported ${world.name}. Save it to keep it in your worlds.`, { ms: 5000 });
+  } catch (err) {
+    console.error(err);
+    toast(`That file could not be opened: ${err.message}`, { error: true, ms: 6000 });
+  } finally {
+    $('loading').hidden = true;
+  }
+});
+
+// ---------------------------------------------------------------- pause menu
+
+function openPause() {
+  if (game.mode !== 'playing') return;
+  game.menuSpeed = game.sim.speedIndex;
+  game.sim.setSpeed(0);
+  $('p-save').textContent = game.slotId ? `Save “${game.slotName}”` : 'Save';
+  showModal('pause');
+}
+
+function closePause() {
+  hideModal('pause');
+  if (game.menuSpeed != null && game.sim) game.sim.setSpeed(game.menuSpeed);
+  game.menuSpeed = null;
+}
+
+$('p-resume').onclick = closePause;
+$('p-save').onclick = () => save(false);
+$('p-save-as').onclick = () => save(true);
+$('p-export').onclick = exportCurrent;
+$('p-load').onclick = openLoad;
+$('p-controls').onclick = () => showModal('controls');
+$('p-quit').onclick = async () => {
+  if (!(await leaveCurrentWorld())) return;
+  hideModal('pause');
+  game.menuSpeed = null;
+  showTitle();
+};
+$('hud-menu').onclick = openPause;
+
+// ---------------------------------------------------------------- title buttons and modals
+
+$('btn-new').onclick = openNewWorld;
+$('btn-load').onclick = openLoad;
+$('btn-controls').onclick = () => showModal('controls');
+for (const b of document.querySelectorAll('[data-close]')) {
+  b.addEventListener('click', () => hideModal(b.closest('.modal').id));
+}
+
+// ---------------------------------------------------------------- keyboard
+
+window.addEventListener('keydown', (e) => {
+  const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
+  if (e.code === 'Escape') {
+    if (!$('loading').hidden) return;
+    if (topModal() === 'pause') closePause();
+    else if (!cancelTopModal()) openPause();
+    e.preventDefault();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
+    e.preventDefault();
+    if (game.mode === 'playing' && !topModal()) save(false);
+    return;
+  }
+  if (typing || topModal() || game.mode !== 'playing') return;
+  const sim = game.sim;
+  switch (e.code) {
+    case 'Space':
+      e.preventDefault();
+      sim.setSpeed(sim.speedIndex === 0 ? game.lastSpeed : 0);
+      break;
+    case 'Comma':
+      sim.setSpeed(sim.speedIndex - 1);
+      break;
+    case 'Period':
+      sim.setSpeed(sim.speedIndex + 1);
+      break;
+    case 'F3':
+      e.preventDefault();
+      hud.toggleDebug();
+      break;
+    case 'Slash':
+      if (e.shiftKey) showModal('controls');
+      break;
+    default: {
+      const o = OVERLAYS.find((x) => `Key${x.hotkey}` === e.code);
+      if (o && !e.ctrlKey && !e.metaKey && !e.altKey) hud.toggleOverlay(o.key);
+    }
+  }
+});
+
+window.addEventListener('beforeunload', (e) => {
+  if (isDirty()) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+// ---------------------------------------------------------------- main loop
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (game.mode === 'playing' && game.sim) {
+    game.sim.update(dt);
+    view.update(dt);
+    hud.update(dt);
+  } else if (view.world) {
+    view.controls.goal.yaw += dt * 0.035;
+    view.update(dt);
+  }
+  view.render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// For debugging and automated checks.
+window.genesis = { game, view, hud, saves };
+
+showTitle();

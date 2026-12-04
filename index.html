@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genesis</title>
+<meta name="description" content="Genesis: shape a world, watch civilizations rise and fall, and live among them.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="at-title">
+<canvas id="view"></canvas>
+<div id="vignette"></div>
+
+<!-- ============================================================ title -->
+<section id="title" class="screen">
+  <div class="title-block">
+    <h1 class="logo">Genesis</h1>
+    <p class="tagline">Shape a world. Watch it remember.</p>
+    <nav class="title-menu">
+      <button id="btn-continue" class="big" hidden>Continue<small id="continue-name"></small></button>
+      <button id="btn-new" class="big">New World</button>
+      <button id="btn-load" class="big">Load World</button>
+      <button id="btn-controls" class="big quiet">Controls</button>
+    </nav>
+  </div>
+  <p class="title-foot">Phase 1 build · World and camera</p>
+</section>
+
+<!-- ============================================================ new world -->
+<section id="new-world" class="modal" hidden>
+  <div class="panel wide">
+    <header><h2>Create a World</h2><button class="x" data-close aria-label="Close">×</button></header>
+    <form id="new-form" autocomplete="off">
+      <label class="field"><span>Name</span><input id="nw-name" maxlength="40" value="Aldmere"></label>
+      <div class="field">
+        <span>Creation</span>
+        <div class="seg" id="nw-mode">
+          <label><input type="radio" name="mode" value="random" checked><b>Random</b><small>Everything from the seed</small></label>
+          <label><input type="radio" name="mode" value="custom"><b>Shaped</b><small>Seed plus your settings</small></label>
+          <label><input type="radio" name="mode" value="blank"><b>Blank Ocean</b><small>Raise land yourself</small></label>
+        </div>
+      </div>
+      <div class="field">
+        <span>Size</span>
+        <div class="seg" id="nw-size"></div>
+      </div>
+      <div class="field seed-row" id="nw-seed-row">
+        <span>Seed</span>
+        <div class="row"><input id="nw-seed" maxlength="40"><button type="button" id="nw-dice" class="icon" title="New random seed">⚄</button></div>
+      </div>
+      <div id="nw-sliders" class="sliders">
+        <label class="slider"><span>Land</span><input type="range" id="nw-land" min="0" max="100" value="50"><em>Islands</em><em>Continents</em></label>
+        <label class="slider"><span>Mountains</span><input type="range" id="nw-mountains" min="0" max="100" value="50"><em>Gentle</em><em>Towering</em></label>
+        <label class="slider"><span>Climate</span><input type="range" id="nw-climate" min="0" max="100" value="50"><em>Frozen</em><em>Scorching</em></label>
+      </div>
+      <footer><button type="button" data-close class="ghost">Cancel</button><button type="submit" class="primary">Create World</button></footer>
+    </form>
+  </div>
+</section>
+
+<!-- ============================================================ load -->
+<section id="load" class="modal" hidden>
+  <div class="panel wide">
+    <header><h2>Worlds</h2><button class="x" data-close aria-label="Close">×</button></header>
+    <ul id="slot-list" class="slots"></ul>
+    <p id="slot-empty" class="empty" hidden>No saved worlds yet. Create one, or import a world file.</p>
+    <footer>
+      <label class="ghost file-btn">Import a world file…<input type="file" id="import-file" accept=".genesis,application/octet-stream,application/gzip" hidden></label>
+      <span class="hint">Browser storage can be cleared. Export worlds you care about.</span>
+    </footer>
+  </div>
+</section>
+
+<!-- ============================================================ pause -->
+<section id="pause" class="modal" hidden>
+  <div class="panel narrow">
+    <header><h2>Paused</h2></header>
+    <nav class="stack">
+      <button id="p-resume" class="primary">Resume</button>
+      <button id="p-save">Save</button>
+      <button id="p-save-as">Save as new…</button>
+      <button id="p-export">Export to file</button>
+      <button id="p-load">Load world…</button>
+      <button id="p-controls">Controls</button>
+      <button id="p-quit" class="ghost">Quit to title</button>
+    </nav>
+  </div>
+</section>
+
+<!-- ============================================================ controls -->
+<section id="controls" class="modal" hidden>
+  <div class="panel">
+    <header><h2>Controls</h2><button class="x" data-close aria-label="Close">×</button></header>
+    <dl class="keys">
+      <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows</dt><dd>Move</dd>
+      <dt><kbd>Shift</kbd></dt><dd>Move faster</dd>
+      <dt>Mouse wheel, <kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom (toward the cursor)</dd>
+      <dt>Right-drag</dt><dd>Grab and pan the land</dd>
+      <dt>Middle-drag, <kbd>Q</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>F</kbd></dt><dd>Rotate and tilt</dd>
+      <dt><kbd>H</kbd></dt><dd>Overview of the whole world</dd>
+      <dt><kbd>Space</kbd></dt><dd>Pause or resume time</dd>
+      <dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>Slower or faster time</dd>
+      <dt><kbd>B</kbd> <kbd>L</kbd> <kbd>T</kbd> <kbd>M</kbd></dt><dd>Overlays: biomes, elevation, temperature, moisture</dd>
+      <dt>Click the minimap</dt><dd>Fly there</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>S</kbd></dt><dd>Save</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Menu</dd>
+      <dt><kbd>F3</kbd></dt><dd>Debug stats</dd>
+    </dl>
+  </div>
+</section>
+
+<!-- ============================================================ prompt -->
+<section id="prompt" class="modal" hidden>
+  <form class="panel narrow" id="prompt-form">
+    <header><h2 id="prompt-title"></h2></header>
+    <p id="prompt-text"></p>
+    <input id="prompt-input" maxlength="60">
+    <footer><button type="button" id="prompt-cancel" class="ghost">Cancel</button><button type="submit" id="prompt-ok" class="primary">OK</button></footer>
+  </form>
+</section>
+
+<!-- ============================================================ loading -->
+<section id="loading" class="screen" hidden>
+  <div class="loading-block">
+    <h2 id="loading-title">Shaping the world</h2>
+    <div class="bar"><i id="loading-fill"></i></div>
+    <p id="loading-label">&nbsp;</p>
+  </div>
+</section>
+
+<!-- ============================================================ HUD -->
+<div id="hud" hidden>
+  <div id="topbar">
+    <div class="world-id"><b id="hud-name"></b><span id="hud-date"></span></div>
+    <div class="speeds" id="speeds"></div>
+    <button id="hud-menu" class="icon" title="Menu (Esc)">☰</button>
+  </div>
+  <div id="overlay-bar">
+    <div class="ov-buttons" id="ov-buttons"></div>
+    <div id="legend" hidden></div>
+  </div>
+  <div id="inspect" hidden></div>
+  <div id="minimap-wrap"><canvas id="minimap" width="200" height="200"></canvas></div>
+  <div id="hint"></div>
+  <div id="debug" hidden></div>
+</div>
+<div id="toasts"></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
