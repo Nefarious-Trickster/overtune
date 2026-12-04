@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { reportProblem } from './report.js';
 import { assetUrl } from '../build.js';
+import { dataToBlob } from './embedded.js';
 
 export const GROUND_LAYERS = ['grass', 'rock', 'sand', 'snow', 'dirt'];
 
@@ -13,7 +14,7 @@ let pending = null;
 async function decode(uri) {
   if (typeof createImageBitmap === 'function') {
     try {
-      return await createImageBitmap(await (await fetch(uri)).blob());
+      return await createImageBitmap(uri.startsWith('data:') ? dataToBlob(uri) : await (await fetch(uri)).blob());
     } catch {
       // Fall through to an <img>.
     }

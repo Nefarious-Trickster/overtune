@@ -5,7 +5,7 @@
 // over each settlement, and chimneys smoke.
 import * as THREE from 'three';
 import { assetUrl } from '../build.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadEmbeddedGltf } from './embedded.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { litMaterial } from './materials.js';
 import { BUILDINGS, Tier, bannerOf } from '../sim/settlements.js';
@@ -30,8 +30,7 @@ let pending = null;
 
 /** Load the packed buildings once: { name: { parts: [{ geometry, material }], height } }. */
 export function loadBuildingModels(url = assetUrl('assets/buildings.gltf.json')) {
-  pending ??= new GLTFLoader()
-    .loadAsync(url)
+  pending ??= loadEmbeddedGltf(url)
     .then((gltf) => {
       const mats = new Map();
       const out = {};

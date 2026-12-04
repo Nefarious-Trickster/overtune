@@ -2,7 +2,7 @@
 // each model becomes a list of parts (geometry + lit material),
 // scaled to world size and standing on y = 0.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadEmbeddedGltf } from './embedded.js';
 import { litMaterial, depthMaterialFor } from './materials.js';
 import { reportProblem } from './report.js';
 import { assetUrl } from '../build.js';
@@ -109,8 +109,7 @@ let pending = null;
 /** Load once; resolves to { models: { name: { parts, family } } } or null on failure. */
 export function loadNatureAssets(url = assetUrl('assets/nature.gltf.json')) {
   if (pending) return pending;
-  pending = new GLTFLoader()
-    .loadAsync(url)
+  pending = loadEmbeddedGltf(url)
     .then((gltf) => {
       const cache = new Map();
       const models = {};
