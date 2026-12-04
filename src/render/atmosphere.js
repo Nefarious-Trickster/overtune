@@ -1,7 +1,8 @@
 // Water, sky and clouds.
-import * as THREE from '../../vendor/three.module.min.js';
+import * as THREE from 'three';
 import { GLSL_COMMON, GLSL_LIGHT, sharedUniforms } from './shaders.js';
 import { COLORS } from './palette.js';
+import { toonMaterial } from './materials.js';
 
 const DEPTH_RANGE = 30;
 
@@ -33,7 +34,7 @@ const waterFrag = /* glsl */ `
     vec2 inside = clamp(uv, vec2(0.0), vec2(1.0));
     float h = (texture2D(uDepth, inside).r * 2.0 - 1.0) * ${DEPTH_RANGE.toFixed(1)};
     float outside = length((uv - inside) * uWorldSize);
-    h = mix(min(h, 0.0), -${DEPTH_RANGE.toFixed(1)}, smoothstep(0.0, 60.0, outside));
+    h = mix(min(h, 0.0), -${DEPTH_RANGE.toFixed(1)}, smoothstep(0.0, 24.0, outside));
     float depth = -h;
     if (depth < -0.3) discard;
 
@@ -52,10 +53,10 @@ const waterFrag = /* glsl */ `
     vec3 v = normalize(uCamPos - vWorld);
     vec3 hv = normalize(v + uSunDir);
     // Sun glitter: small broken sparkles rather than a mirror sheet.
-    float spark = smoothstep(0.7, 0.82, vnoise(p * 1.4 + vec2(t * 0.35, -t * 0.27)));
-    float spec = smoothstep(0.988, 0.997, dot(wn, hv)) * spark;
-    spec *= 1.0 - smoothstep(120.0, 320.0, length(uCamPos - vWorld));
-    c += uSunColor * spec * 0.45;
+    float spark = smoothstep(0.8, 0.9, vnoise(p * 5.0 + vec2(t * 0.6, -t * 0.5)));
+    float spec = smoothstep(0.994, 0.999, dot(wn, hv)) * spark;
+    spec *= 1.0 - smoothstep(50.0, 180.0, length(uCamPos - vWorld));
+    c += uSunColor * spec * 0.09;
 
     // Foam: a bright lip at the shore and lines rolling in.
     float shore = 1.0 - smoothstep(0.0, 1.6, depth);
@@ -216,44 +217,6 @@ export class Sky {
 
 // ---------------------------------------------------------------- clouds
 
-const cloudVert = /* glsl */ `
-  uniform float uTime;
-  uniform vec4 uBounds; // minX, minZ, spanX, spanZ
-  varying vec3 vNormal;
-  varying vec3 vWorld;
-  void main() {
-    mat4 m = modelMatrix * instanceMatrix;
-    vec4 origin = m * vec4(0.0, 0.0, 0.0, 1.0);
-    vec4 wp = m * vec4(position, 1.0);
-    // Drift with the wind and wrap around the map.
-    float drift = uTime * 1.6;
-    float ox = mod(origin.x + drift - uBounds.x, uBounds.z) + uBounds.x;
-    wp.x += ox - origin.x;
-    vNormal = normalize(mat3(m) * normal);
-    vWorld = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
-  }
-`;
-
-const cloudFrag = /* glsl */ `
-  uniform float uTime;
-  varying vec3 vNormal;
-  varying vec3 vWorld;
-  ${GLSL_COMMON}
-  ${GLSL_LIGHT}
-  void main() {
-    vec3 n = normalize(vNormal);
-    float ndl = dot(n, uSunDir);
-    float lit = smoothstep(-0.2, 0.15, ndl);
-    vec3 c = mix(vec3(0.62, 0.68, 0.8), vec3(1.0, 0.98, 0.94), lit);
-    float d = length(vWorld - uCamPos);
-    float a = smoothstep(60.0, 160.0, d) * 0.9;
-    c = applyFog(c, vWorld);
-    gl_FragColor = vec4(c, a);
-    #include <colorspace_fragment>
-  }
-`;
-
 export class Clouds {
   constructor(world, scene, seedRand) {
     this.scene = scene;
@@ -290,32 +253,49 @@ export class Clouds {
     geo.computeVertexNormals();
 
     const n = Math.round(((W + 2 * margin) * (D + 2 * margin)) / 7000);
-    this.material = new THREE.ShaderMaterial({
-      vertexShader: cloudVert,
-      fragmentShader: cloudFrag,
-      transparent: true,
-      depthWrite: false,
-      uniforms: {
-        ...sharedUniforms,
-        uBounds: { value: new THREE.Vector4(-margin, -margin, W + margin * 2, D + margin * 2) },
+    // Lit like everything else, so clouds cast soft shadows that drift over the land.
+    this.material = toonMaterial(
+      { color: new THREE.Color('#ffffff'), emissive: new THREE.Color('#2a3550'), transparent: true },
+      {
+        key: 'clouds',
+        brushScale: 0.08,
+        grain: 0.04,
+        extra: (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+            diffuseColor.a *= smoothstep(45.0, 130.0, length(vGWorld - cameraPosition)) * 0.92;`);
+        },
       },
-    });
+    );
     this.mesh = new THREE.InstancedMesh(geo, this.material, n);
-    const m = new THREE.Matrix4();
+    this.bounds = { x: -margin, span: W + margin * 2 };
+    this.items = [];
     const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const v = new THREE.Vector3();
     for (let i = 0; i < n; i++) {
-      v.set(-margin + seedRand() * (W + margin * 2), 78 + seedRand() * 26, -margin + seedRand() * (D + margin * 2));
+      const pos = new THREE.Vector3(-margin + seedRand() * (W + margin * 2), 78 + seedRand() * 26, -margin + seedRand() * (D + margin * 2));
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), seedRand() * Math.PI * 2);
       const k = 0.7 + seedRand() * 1.1;
-      s.set(k * (1 + seedRand() * 0.8), k * 0.8, k);
-      m.compose(v, q, s);
-      this.mesh.setMatrixAt(i, m);
+      const scale = new THREE.Vector3(k * (1 + seedRand() * 0.8), k * 0.8, k);
+      this.items.push({ pos, q: q.clone(), scale, x0: pos.x });
     }
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = false;
+    this.update(0);
     scene.add(this.mesh);
+  }
+
+  /** Drift with the wind and wrap around the map. */
+  update(time) {
+    const m = new THREE.Matrix4();
+    const { x, span } = this.bounds;
+    const drift = time * 1.6;
+    this.items.forEach((it, i) => {
+      it.pos.x = (((it.x0 + drift - x) % span) + span) % span + x;
+      m.compose(it.pos, it.q, it.scale);
+      this.mesh.setMatrixAt(i, m);
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 
   setVisible(v) {

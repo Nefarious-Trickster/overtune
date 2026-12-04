@@ -23,10 +23,11 @@
       <button id="btn-continue" class="big" hidden>Continue<small id="continue-name"></small></button>
       <button id="btn-new" class="big">New World</button>
       <button id="btn-load" class="big">Load World</button>
+      <button id="btn-settings" class="big quiet">Settings</button>
       <button id="btn-controls" class="big quiet">Controls</button>
     </nav>
   </div>
-  <p class="title-foot">Phase 1 build · World and camera</p>
+  <p class="title-foot">Phase 2 build · Powers</p>
 </section>
 
 <!-- ============================================================ new world -->
@@ -84,9 +85,26 @@
       <button id="p-save-as">Save as new…</button>
       <button id="p-export">Export to file</button>
       <button id="p-load">Load world…</button>
+      <button id="p-settings">Settings</button>
       <button id="p-controls">Controls</button>
       <button id="p-quit" class="ghost">Quit to title</button>
     </nav>
+  </div>
+</section>
+
+<!-- ============================================================ settings -->
+<section id="settings" class="modal" hidden>
+  <div class="panel">
+    <header><h2>Settings</h2><button class="x" data-close aria-label="Close">×</button></header>
+    <div class="field">
+      <span>Graphics</span>
+      <div class="seg" id="set-quality">
+        <label><input type="radio" name="quality" value="low"><b>Low</b><small>No shadows, simple plants</small></label>
+        <label><input type="radio" name="quality" value="medium"><b>Medium</b><small>Shadows, models near you</small></label>
+        <label><input type="radio" name="quality" value="high"><b>High</b><small>Sharp shadows, dense grass</small></label>
+      </div>
+    </div>
+    <p class="hint">Choose Low or Medium if the world feels slow to move around.</p>
   </div>
 </section>
 
@@ -149,6 +167,7 @@
 </div>
 <div id="toasts"></div>
 
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

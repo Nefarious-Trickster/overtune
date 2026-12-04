@@ -12,6 +12,8 @@ import * as saves from './io/saves.js';
 const TITLE_SEED = 'raven-crown-7031';
 
 const view = new WorldView($('view'));
+const QUALITY_KEY = 'genesis.quality';
+view.setQuality(localStorage.getItem(QUALITY_KEY) || 'high');
 const hud = new Hud(view);
 
 const game = {
@@ -363,6 +365,7 @@ $('p-save-as').onclick = () => save(true);
 $('p-export').onclick = exportCurrent;
 $('p-load').onclick = openLoad;
 $('p-controls').onclick = () => showModal('controls');
+$('p-settings').onclick = openSettings;
 $('p-quit').onclick = async () => {
   if (!(await leaveCurrentWorld())) return;
   hideModal('pause');
@@ -376,6 +379,20 @@ $('hud-menu').onclick = openPause;
 $('btn-new').onclick = openNewWorld;
 $('btn-load').onclick = openLoad;
 $('btn-controls').onclick = () => showModal('controls');
+$('btn-settings').onclick = openSettings;
+
+function openSettings() {
+  for (const r of document.querySelectorAll('#set-quality input')) r.checked = r.value === view.qualityKey;
+  showModal('settings');
+}
+for (const r of document.querySelectorAll('#set-quality input')) {
+  r.addEventListener('change', () => {
+    if (!r.checked) return;
+    view.setQuality(r.value);
+    localStorage.setItem(QUALITY_KEY, r.value);
+    toast(`Graphics: ${r.value[0].toUpperCase()}${r.value.slice(1)}`);
+  });
+}
 for (const b of document.querySelectorAll('[data-close]')) {
   b.addEventListener('click', () => hideModal(b.closest('.modal').id));
 }

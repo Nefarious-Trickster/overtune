@@ -25,7 +25,9 @@ Built in phases; each one is playable before the next begins.
 
 - **World creation:** random from a seed, seed plus sliders (land, mountains, climate), or a blank ocean. Four sizes from 256 to 768 cells across.
 - **Flat map ringed by ocean** with the six biome families: grassland and forest, mountains and hills, desert and badlands, snow/tundra/ice, swamp, and volcanoes with lava. Inland lakes are told apart from the open sea.
-- **Stylized painted look:** banded toon lighting with brushy band edges, soft biome blends, painted water with shore foam, sky, drifting clouds, and trees, cacti and rocks generated in code.
+- **Stylized painted look:** banded toon lighting with brushy band edges and real sun shadows (clouds cast them too), eroded terrain with baked ambient occlusion, soft biome blends, painted water with shore foam, sky and drifting clouds.
+- **Plants:** downloaded CC0 tree, rock, grass and flower models close to the camera (swaying in the wind, grass tinted by the ground under it), lighter stand-in trees further out.
+- **Post-processing:** bloom on lava, a painterly colour grade, vignette and a gentle tilt-shift blur close in. Graphics quality (Low, Medium, High) in Settings.
 - **God camera:** pan, zoom toward the cursor, rotate, tilt, minimap.
 - **Chunk streaming with level of detail:** the map is split into 32-cell chunks that load, unload and change detail with distance; plants appear only up close.
 - **Inspect and debug overlays:** hover any cell for biome, elevation, temperature, moisture and growth; overlays for biomes, elevation, temperature and moisture; F3 for render stats.

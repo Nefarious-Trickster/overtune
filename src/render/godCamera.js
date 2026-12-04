@@ -1,6 +1,6 @@
 // The god camera: orbit a point on the map, pan, rotate, tilt and zoom toward
 // the cursor. Keyboard and mouse only.
-import * as THREE from '../../vendor/three.module.min.js';
+import * as THREE from 'three';
 
 const PAN_KEYS = {
   KeyW: [0, -1], ArrowUp: [0, -1],

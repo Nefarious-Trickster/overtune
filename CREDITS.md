@@ -1,11 +1,12 @@
 # Credits
 
-Every model in Genesis so far (terrain, water, trees, rocks, cacti, clouds) is generated in code. No downloaded art assets are used yet.
+Terrain, water, sky, clouds, cacti and the distant stand-in trees are generated in code. Downloaded assets are listed below.
 
 | Asset | Source | License |
 |---|---|---|
-| three.js r170 (`vendor/three.module.min.js`) | https://threejs.org | MIT (`vendor/three-LICENSE.txt`) |
+| Stylized Nature MegaKit (trees, bushes, rocks, grass, flowers, ferns, mushrooms) by Quaternius, repacked into `assets/nature.glb` (simplified, textures as WebP) | https://quaternius.com · https://quaternius.itch.io/stylized-nature-megakit | CC0 1.0 |
+| three.js r170 (`vendor/three.module.min.js`) and addons in `vendor/addons/` (GLTFLoader, BufferGeometryUtils, SkeletonUtils, post-processing passes and shaders) | https://threejs.org | MIT (`vendor/three-LICENSE.txt`) |
 | Cinzel font | Google Fonts, loaded at runtime | SIL Open Font License 1.1 |
 | Alegreya Sans font | Google Fonts, loaded at runtime | SIL Open Font License 1.1 |
 
-When downloaded assets are added, list each one here with its source and license. Prefer CC0 packs (Kenney, Quaternius, Poly Pizza) in glTF/GLB.
+Add each new downloaded asset here with its source and license. Prefer CC0 packs (Kenney, Quaternius, Poly Pizza) in glTF/GLB.

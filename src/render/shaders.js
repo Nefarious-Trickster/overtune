@@ -1,6 +1,6 @@
 // Shared toon lighting for every material, so terrain, plants and clouds all
 // read as one painted picture. Lighting is banded with soft, noisy band edges.
-import * as THREE from '../../vendor/three.module.min.js';
+import * as THREE from 'three';
 import { COLORS } from './palette.js';
 
 const col = (hex) => new THREE.Color(hex);
@@ -58,11 +58,10 @@ export const GLSL_LIGHT = /* glsl */ `
     return mix(shade + albedo * vec3(0.03, 0.04, 0.09), light, lit * 0.85 + 0.15);
   }
 
+  // Matches three's FogExp2, which the lit materials use.
   vec3 applyFog(vec3 c, vec3 worldPos) {
-    float d = length(worldPos - uCamPos);
-    float f = 1.0 - exp(-pow(d * uFogDensity, 1.6));
-    // Low ground sits in a little more haze.
-    f = clamp(f + (1.0 - smoothstep(-2.0, 30.0, worldPos.y)) * f * 0.25, 0.0, 1.0);
-    return mix(c, uFogColor, f);
+    float d = length(worldPos - uCamPos) * uFogDensity;
+    float f = 1.0 - exp(-d * d);
+    return mix(c, uFogColor, clamp(f, 0.0, 1.0));
   }
 `;

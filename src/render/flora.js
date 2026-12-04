@@ -1,10 +1,14 @@
-// Trees, bushes, rocks and cacti, generated in code and scattered from the
-// world's flora density. Built per terrain chunk as instanced meshes.
-import * as THREE from '../../vendor/three.module.min.js';
+// Plants and rocks, scattered from the world's flora density and built per
+// terrain chunk as instanced meshes, in three tiers by distance:
+//   near  - the downloaded models (see assets.js)
+//   far   - light procedural stand-ins generated here
+//   cover - grass, flowers and ferns right around the camera
+import * as THREE from 'three';
 import { Biome, SNOWLINE_HEIGHT } from '../sim/biomes.js';
 import { Surface } from '../sim/world.js';
 import { hash2, seedFrom } from '../sim/rng.js';
-import { GLSL_COMMON, GLSL_LIGHT, sharedUniforms } from './shaders.js';
+import { toonMaterial, depthMaterialFor } from './materials.js';
+import { CHUNK } from './terrain.js';
 
 // ---------------------------------------------------------------- geometry helpers
 
@@ -87,8 +91,8 @@ function makeTypes() {
   const T = {};
   T.broadleaf = merge([
     solid(at(new THREE.CylinderGeometry(0.08, 0.13, 0.8, 6), 0, 0.4, 0), TRUNK),
-    shaded(at(blob(0.62), 0, 1.12, 0, 1, 0.86, 1), '#3f6b2c', '#86b04a', 0.6, 1.6),
-    shaded(at(blob(0.42, 0), 0.28, 1.42, 0.12), '#4a7a31', '#9bc256', 1.1, 1.85),
+    shaded(at(blob(0.62), 0, 1.12, 0, 1, 0.86, 1), '#355f23', '#5f8a33', 0.6, 1.6),
+    shaded(at(blob(0.42, 0), 0.28, 1.42, 0.12), '#3d6a28', '#6a963c', 1.1, 1.85),
   ]);
   const pineCones = (snow) => {
     const parts = [solid(at(new THREE.CylinderGeometry(0.06, 0.1, 0.6, 5), 0, 0.3, 0), TRUNK_DARK)];
@@ -104,7 +108,7 @@ function makeTypes() {
         const white = new THREE.Color('#eef4f7');
         paint(g, (c, x, yy) => c.copy(dark).lerp(white, yy > y + h * 0.05 ? 0.85 : 0.08));
       } else {
-        shaded(g, '#24482d', '#4f7d3c', y - h / 2, y + h / 2);
+        shaded(g, '#2c5a33', '#4f8a40', y - h / 2, y + h / 2);
       }
       parts.push(g);
     }
@@ -138,63 +142,6 @@ function makeTypes() {
   return T;
 }
 
-// ---------------------------------------------------------------- material
-
-const vertexShader = /* glsl */ `
-  uniform float uTime;
-  varying vec3 vColor;
-  varying vec3 vNormal;
-  varying vec3 vWorld;
-  void main() {
-    vColor = color;
-    #ifdef USE_INSTANCING_COLOR
-      vColor *= instanceColor;
-    #endif
-    mat4 m = modelMatrix * instanceMatrix;
-    vec4 wp = m * vec4(position, 1.0);
-    // A light breeze in the canopy.
-    float sway = sin(uTime * 1.4 + wp.x * 0.35 + wp.z * 0.21) * 0.045 * max(0.0, position.y - 0.5);
-    wp.x += sway;
-    wp.z += sway * 0.6;
-    vNormal = normalize(mat3(m) * normal);
-    vWorld = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
-  }
-`;
-
-const fragmentShader = /* glsl */ `
-  uniform float uTime;
-  varying vec3 vColor;
-  varying vec3 vNormal;
-  varying vec3 vWorld;
-  ${GLSL_COMMON}
-  ${GLSL_LIGHT}
-  void main() {
-    vec3 n = normalize(vNormal);
-    float brush = vnoise(vWorld.xz * 2.3 + vWorld.y * 1.7);
-    vec3 c = toonLight(vColor * (0.94 + brush * 0.12), n, brush);
-    c = applyFog(c, vWorld);
-    gl_FragColor = vec4(c, 1.0);
-    #include <colorspace_fragment>
-  }
-`;
-
-let TYPES = null;
-let MATERIAL = null;
-
-function shared() {
-  if (!TYPES) {
-    TYPES = makeTypes();
-    MATERIAL = new THREE.ShaderMaterial({
-      vertexShader,
-      fragmentShader,
-      vertexColors: true,
-      uniforms: { ...sharedUniforms },
-    });
-  }
-  return { types: TYPES, material: MATERIAL };
-}
-
 // ---------------------------------------------------------------- placement
 
 /** Pick a plant (or rock) for a cell. r is a 0..1 roll. */
@@ -205,7 +152,7 @@ function choose(biome, t, h, r) {
       if (t > 0.62) return r < 0.85 ? 'broadleaf' : 'bush';
       return r < 0.45 ? 'pine' : 'broadleaf';
     case Biome.GRASSLAND:
-      return r < 0.62 ? 'broadleaf' : 'bush';
+      return r < 0.55 ? 'broadleaf' : 'bush';
     case Biome.HILLS:
       return r < 0.5 ? 'pine' : r < 0.7 ? 'broadleaf' : 'rock';
     case Biome.MOUNTAIN:
@@ -215,7 +162,7 @@ function choose(biome, t, h, r) {
     case Biome.SNOW:
       return r < 0.7 ? 'snowpine' : 'rock';
     case Biome.SWAMP:
-      return r < 0.7 ? 'swamptree' : 'bush';
+      return r < 0.6 ? 'swamptree' : 'bush';
     case Biome.DESERT:
       return r < 0.7 ? 'cactus' : 'rock';
     case Biome.BADLANDS:
@@ -229,36 +176,57 @@ function choose(biome, t, h, r) {
   }
 }
 
-const SCALE = { broadleaf: [0.8, 1.25], pine: [0.8, 1.35], snowpine: [0.75, 1.25], swamptree: [0.85, 1.2],
+const SCALE = { broadleaf: [0.8, 1.25], pine: [0.8, 1.3], snowpine: [0.75, 1.2], swamptree: [0.85, 1.2],
   deadtree: [0.7, 1.1], cactus: [0.7, 1.15], rock: [0.5, 1.6], bush: [0.7, 1.3] };
 
-const seedCache = new WeakMap();
+/** Downloaded models for each kind. */
+const MODELS = {
+  broadleaf: ['CommonTree_1', 'CommonTree_2', 'CommonTree_3', 'CommonTree_4', 'CommonTree_5'],
+  pine: ['Pine_1', 'Pine_2', 'Pine_3', 'Pine_4', 'Pine_5'],
+  snowpine: ['Pine_1', 'Pine_2', 'Pine_3', 'Pine_5'],
+  swamptree: ['TwistedTree_1', 'TwistedTree_3'],
+  deadtree: ['DeadTree_1', 'DeadTree_2', 'DeadTree_3'],
+  rock: ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'],
+  bush: ['Bush_Common', 'Bush_Common', 'Bush_Common_Flowers'],
+};
 
-/**
- * Build the plants for one square of cells. Returns a Group, or null when bare.
- */
-export function buildFlora(world, x0, z0, size) {
-  const { types, material } = shared();
+/** Leaf colours (sRGB) per kind: [base, variant]. */
+const LEAF = {
+  broadleaf: ['#6aa83a', '#93c248'],
+  broadleafWarm: ['#5f9d33', '#83b83c'],
+  pine: ['#3f7d3c', '#5b9444'],
+  snowpine: ['#d7e5ea', '#b8ccd3'],
+  swamptree: ['#6f7d36', '#87903f'],
+  bush: ['#5f9c38', '#86b545'],
+};
+
+const seedCache = new WeakMap();
+function worldSeed(world) {
   let seed = seedCache.get(world);
   if (seed === undefined) {
     seed = seedFrom(String(world.params.seed ?? 'genesis')) ^ 0x5eed;
     seedCache.set(world, seed);
   }
+  return seed;
+}
+
+/** Deterministic plant positions for one chunk. */
+function placePlants(world, data, x0, z0, size) {
+  const seed = worldSeed(world);
   const W = world.width;
-  const placed = {};
+  const items = [];
   const x1 = Math.min(x0 + size, W - 1);
   const z1 = Math.min(z0 + size, world.depth - 1);
-  const add = (type, x, z, k) => {
+  const add = (kind, x, z, k, biome, t) => {
     const r1 = hash2(x * 7 + k, z * 13 - k, seed + 11);
     const r2 = hash2(x * 3 - k, z * 5 + k, seed + 23);
     const r3 = hash2(x + k * 17, z - k * 29, seed + 37);
-    const px = x + (r1 - 0.5) * 0.85;
-    const pz = z + (r2 - 0.5) * 0.85;
-    const py = world.sampleHeight(px, pz);
+    const px = x + (r1 - 0.5) * 0.9;
+    const pz = z + (r2 - 0.5) * 0.9;
+    const py = data.heightAt(px, pz);
     if (py < 0.15) return;
-    const [s0, s1] = SCALE[type];
-    const s = s0 + (s1 - s0) * r3;
-    (placed[type] ??= []).push(px, py - 0.04, pz, s, r1 * Math.PI * 2, r2);
+    const [s0, s1] = SCALE[kind];
+    items.push({ kind, x: px, y: py - 0.05, z: pz, s: s0 + (s1 - s0) * r3, rot: r1 * Math.PI * 2, r: r2, v: r3, biome, t });
   };
   for (let z = z0; z < z1; z++) {
     for (let x = x0; x < x1; x++) {
@@ -269,52 +237,333 @@ export function buildFlora(world, x0, z0, size) {
       const b = world.biome[i];
       const f = world.flora[i] / 255;
       const t = world.temperature[i] / 255;
-      const want = f * 1.35;
+      const want = f * 0.95;
       const count = Math.floor(want) + (hash2(x, z, seed) < want % 1 ? 1 : 0);
       for (let k = 0; k < count; k++) {
-        const type = choose(b, t, h, hash2(x + k * 101, z - k * 57, seed + 5));
-        if (type) add(type, x, z, k);
+        const kind = choose(b, t, h, hash2(x + k * 101, z - k * 57, seed + 5));
+        if (kind) add(kind, x, z, k, b, t);
       }
-      // Scattered boulders in rough country.
-      if ((b === Biome.MOUNTAIN || b === Biome.HILLS || b === Biome.BADLANDS) && hash2(x, z, seed + 77) < 0.035) {
-        add('rock', x, z, 9);
+      if ((b === Biome.MOUNTAIN || b === Biome.HILLS || b === Biome.BADLANDS) && hash2(x, z, seed + 77) < 0.03) {
+        add('rock', x, z, 9, b, t);
       }
     }
   }
-  const group = new THREE.Group();
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const sv = new THREE.Vector3();
-  const pv = new THREE.Vector3();
-  const c = new THREE.Color();
-  for (const [type, arr] of Object.entries(placed)) {
-    const n = arr.length / 6;
-    const mesh = new THREE.InstancedMesh(types[type], material, n);
-    for (let k = 0; k < n; k++) {
-      const [px, py, pz, s, rot, r2] = arr.slice(k * 6, k * 6 + 6);
-      const tilt = type === 'deadtree' || type === 'rock' ? (r2 - 0.5) * 0.3 : (r2 - 0.5) * 0.08;
-      e.set(tilt, rot, tilt * 0.5);
-      q.setFromEuler(e);
-      sv.set(s, s * (type === 'rock' ? 0.7 + r2 * 0.6 : 0.9 + r2 * 0.25), s);
-      pv.set(px, py, pz);
-      m.compose(pv, q, sv);
-      mesh.setMatrixAt(k, m);
-      // Per-plant tint keeps a forest from looking stamped.
-      const v = 0.86 + r2 * 0.24;
-      c.setRGB(v * (0.97 + rot * 0.01), v, v * (1.02 - rot * 0.008));
-      mesh.setColorAt(k, c);
+  return items;
+}
+
+/** Ground cover kinds per biome: [model, weight]. Density is per cell. */
+const COVER = {
+  [Biome.GRASSLAND]: { density: 1.1, list: [['Grass_Common_Short', 4], ['Grass_Common_Tall', 2], ['Grass_Wispy_Short', 2], ['Flower_3_Group', 0.7], ['Flower_4_Group', 0.5], ['Clover_1', 1]] },
+  [Biome.FOREST]: { density: 0.7, list: [['Fern_1', 3], ['Grass_Common_Short', 2], ['Clover_1', 1.5], ['Mushroom_Common', 0.3], ['Plant_1_Big', 1]] },
+  [Biome.HILLS]: { density: 0.6, list: [['Grass_Common_Short', 3], ['Grass_Wispy_Short', 2], ['Flower_3_Group', 0.4]] },
+  [Biome.SWAMP]: { density: 0.9, list: [['Grass_Common_Tall', 3], ['Fern_1', 1.5], ['Plant_1_Big', 1.5]] },
+  [Biome.TUNDRA]: { density: 0.35, list: [['Grass_Wispy_Short', 1]] },
+  [Biome.BEACH]: { density: 0.08, list: [['Grass_Wispy_Short', 1]] },
+};
+
+function placeCover(world, data, x0, z0, size, densityScale) {
+  const seed = worldSeed(world) + 999;
+  const W = world.width;
+  const items = [];
+  const x1 = Math.min(x0 + size, W - 1);
+  const z1 = Math.min(z0 + size, world.depth - 1);
+  for (let z = z0; z < z1; z++) {
+    for (let x = x0; x < x1; x++) {
+      const i = z * W + x;
+      const h = world.height[i];
+      if (h <= 0.25 || world.surface[i] & Surface.LAVA) continue;
+      const c = COVER[world.biome[i]];
+      if (!c) continue;
+      const want = c.density * densityScale * (1 - Math.max(0, 1 - h) * 0.6);
+      const count = Math.floor(want) + (hash2(x, z, seed) < want % 1 ? 1 : 0);
+      for (let k = 0; k < count; k++) {
+        const r1 = hash2(x * 5 + k, z * 9 - k, seed + 1);
+        const r2 = hash2(x * 11 - k, z * 3 + k, seed + 2);
+        const r3 = hash2(x - k * 7, z + k * 13, seed + 3);
+        let pick = r3 * c.list.reduce((a, [, w]) => a + w, 0);
+        let model = c.list[0][0];
+        for (const [m, w] of c.list) {
+          if ((pick -= w) <= 0) {
+            model = m;
+            break;
+          }
+        }
+        const px = x + r1 - 0.5;
+        const pz = z + r2 - 0.5;
+        items.push({ model, x: px, y: data.heightAt(px, pz) - 0.02, z: pz, s: 0.7 + r2 * 0.6, rot: r1 * 6.283, r: r3 });
+      }
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    mesh.computeBoundingSphere();
+  }
+  return items;
+}
+
+// ---------------------------------------------------------------- building
+
+let FAR = null;
+function farTypes() {
+  if (!FAR) {
+    const geos = makeTypes();
+    const material = toonMaterial({ vertexColors: true }, { key: 'far-plants', wind: 0.035, windBase: 0.5, brushScale: 1.2 });
+    material.userData.depth = depthMaterialFor(material);
+    FAR = { geos, material };
+  }
+  return FAR;
+}
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _s = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const _c = new THREE.Color();
+const _c2 = new THREE.Color();
+
+function compose(it, scale, tiltAmount) {
+  const tilt = (it.r - 0.5) * tiltAmount;
+  _e.set(tilt, it.rot, tilt * 0.5);
+  _q.setFromEuler(_e);
+  _s.set(scale, scale * (0.92 + it.r * 0.18), scale);
+  _p.set(it.x, it.y, it.z);
+  return _m.compose(_p, _q, _s);
+}
+
+function leafTint(it, out) {
+  let key = it.kind;
+  if (key === 'broadleaf' && it.t > 0.62) key = 'broadleafWarm';
+  const pair = LEAF[key] ?? LEAF.bush;
+  out.set(pair[0]).lerp(_c2.set(pair[1]), it.v);
+  const k = 0.9 + it.r * 0.2;
+  return out.multiplyScalar(k);
+}
+
+const _rgb = [0, 0, 0];
+/** Rocks take some colour from the ground they sit in. */
+function rockTint(it, data, out) {
+  data.colorAt(it.x, it.z, _rgb);
+  out.setRGB(_rgb[0], _rgb[1], _rgb[2], THREE.SRGBColorSpace);
+  const v = 0.95 + it.r * 0.2;
+  return out.lerp(_c2.setRGB(v, v, v), 0.55).multiplyScalar(1.15);
+}
+
+/** Stand-in plants for the middle distance. */
+function buildFar(items, shadows, data) {
+  const { geos, material } = farTypes();
+  const byKind = {};
+  for (const it of items) (byKind[it.kind] ??= []).push(it);
+  const group = new THREE.Group();
+  for (const [kind, list] of Object.entries(byKind)) {
+    const mesh = new THREE.InstancedMesh(geos[kind], material, list.length);
+    const scale = kind === 'rock' || kind === 'bush' || kind === 'cactus' ? 1 : 1.3;
+    list.forEach((it, k) => {
+      mesh.setMatrixAt(k, compose(it, it.s * scale, kind === 'deadtree' || kind === 'rock' ? 0.3 : 0.08));
+      if (kind === 'rock') rockTint(it, data, _c);
+      else {
+        const v = 0.88 + it.r * 0.24;
+        _c.setRGB(v, v, v * 1.02);
+      }
+      mesh.setColorAt(k, _c);
+    });
+    finish(mesh, material, shadows);
     group.add(mesh);
   }
-  if (!group.children.length) return null;
-  group.userData.count = Object.values(placed).reduce((a, arr) => a + arr.length / 6, 0);
   return group;
 }
 
-export function disposeFlora(group) {
-  for (const mesh of group.children) mesh.dispose?.();
+/** The downloaded models, close up. */
+function buildNear(items, assets, shadows, data) {
+  const byModel = {};
+  const farLeft = [];
+  for (const it of items) {
+    const names = MODELS[it.kind];
+    if (!names) {
+      farLeft.push(it); // no model for this kind (cacti)
+      continue;
+    }
+    const name = names[Math.floor(it.v * names.length) % names.length];
+    if (!assets.models[name]) {
+      farLeft.push(it);
+      continue;
+    }
+    (byModel[name] ??= []).push(it);
+  }
+  const group = new THREE.Group();
+  for (const [name, list] of Object.entries(byModel)) {
+    const model = assets.models[name];
+    for (const part of model.parts) {
+      const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length);
+      const tinted = part.material.userData.tinted;
+      list.forEach((it, k) => {
+        mesh.setMatrixAt(k, compose(it, it.s, it.kind === 'rock' ? 0.3 : 0.06));
+        if (tinted) leafTint(it, _c);
+        else if (it.kind === 'rock') rockTint(it, data, _c);
+        else {
+          const v = 0.9 + it.r * 0.2;
+          _c.setRGB(v, v, v);
+        }
+        mesh.setColorAt(k, _c);
+      });
+      finish(mesh, part.material, shadows);
+      // Canopies shade as one soft mass from their rounded normals; shadows
+      // from neighbouring trees would turn a dense forest black.
+      if (part.material.userData.leafy) mesh.receiveShadow = false;
+      group.add(mesh);
+    }
+  }
+  if (farLeft.length) group.add(buildFar(farLeft, shadows, data));
+  return group;
+}
+
+function buildCover(items, assets, data) {
+  const byModel = {};
+  for (const it of items) if (assets.models[it.model]) (byModel[it.model] ??= []).push(it);
+  const group = new THREE.Group();
+  const rgb = [0, 0, 0];
+  for (const [name, list] of Object.entries(byModel)) {
+    for (const part of assets.models[name].parts) {
+      const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length);
+      const tinted = part.material.userData.tinted;
+      list.forEach((it, k) => {
+        _e.set(0, it.rot, 0);
+        _q.setFromEuler(_e);
+        _s.setScalar(it.s);
+        _p.set(it.x, it.y, it.z);
+        mesh.setMatrixAt(k, _m.compose(_p, _q, _s));
+        if (tinted) {
+          // Grass takes the colour of the painted ground beneath it, a touch brighter.
+          data.colorAt(it.x, it.z, rgb);
+          _c.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace).multiplyScalar(1.18 + it.r * 0.2);
+        } else _c.setRGB(1, 1, 1);
+        mesh.setColorAt(k, _c);
+      });
+      finish(mesh, part.material, false);
+      group.add(mesh);
+    }
+  }
+  return group;
+}
+
+function finish(mesh, material, shadows) {
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  mesh.castShadow = shadows;
+  mesh.receiveShadow = true;
+  mesh.customDepthMaterial = material.userData.depth;
+  mesh.matrixAutoUpdate = false;
+}
+
+function disposeGroup(g) {
+  if (!g) return;
+  g.traverse((o) => o.isInstancedMesh && o.dispose());
+  g.removeFromParent();
+}
+
+// ---------------------------------------------------------------- manager
+
+/** Distances (3D, from the camera) for each tier, by quality. */
+export const FLORA_TIERS = {
+  low: { near: 0, far: 130, cover: 0, coverDensity: 0 },
+  medium: { near: 42, far: 150, cover: 30, coverDensity: 0.4 },
+  high: { near: 62, far: 170, cover: 42, coverDensity: 0.65 },
+};
+
+export class Flora {
+  constructor(world, data, scene, terrain) {
+    this.world = world;
+    this.data = data;
+    this.terrain = terrain;
+    this.group = new THREE.Group();
+    this.group.name = 'flora';
+    scene.add(this.group);
+    this.scene = scene;
+    this.assets = null;
+    this.tiers = FLORA_TIERS.high;
+    this.shadows = true;
+    /** key -> { items, cover, tier, plants, coverGroup } */
+    this.chunks = new Map();
+    this.stats = { plants: 0 };
+  }
+
+  setAssets(assets) {
+    this.assets = assets;
+    // Rebuild near chunks with the real models.
+    for (const c of this.chunks.values()) {
+      if (c.tier === 'near') c.tier = 'stale';
+      disposeGroup(c.coverGroup);
+      c.coverGroup = null;
+    }
+  }
+
+  setQuality(key, shadows) {
+    this.tiers = FLORA_TIERS[key] ?? FLORA_TIERS.high;
+    this.shadows = shadows;
+    for (const key2 of [...this.chunks.keys()]) this.drop(key2);
+  }
+
+  invalidate(x0, z0, x1, z1) {
+    for (const [key, c] of this.chunks) {
+      const cx0 = c.cx * CHUNK;
+      const cz0 = c.cz * CHUNK;
+      if (x1 < cx0 - 1 || x0 > cx0 + CHUNK + 1 || z1 < cz0 - 1 || z0 > cz0 + CHUNK + 1) continue;
+      this.drop(key);
+    }
+  }
+
+  drop(key) {
+    const c = this.chunks.get(key);
+    if (!c) return;
+    disposeGroup(c.plants);
+    disposeGroup(c.coverGroup);
+    this.chunks.delete(key);
+  }
+
+  update(camPos, budget = 3) {
+    const t = this.tiers;
+    const want = [];
+    const cols = this.terrain.cols;
+    const rows = this.terrain.rows;
+    for (let cz = 0; cz < rows; cz++) {
+      for (let cx = 0; cx < cols; cx++) {
+        const d = this.terrain.chunkDistance(cx, cz, camPos);
+        const key = cz * cols + cx;
+        if (d > t.far * 1.1) {
+          if (this.chunks.has(key)) this.drop(key);
+          continue;
+        }
+        if (d > t.far) continue;
+        const tier = this.assets && d < t.near ? 'near' : 'far';
+        want.push({ key, cx, cz, d, tier, cover: !!this.assets && d < t.cover });
+      }
+    }
+    want.sort((a, b) => a.d - b.d);
+    let builds = 0;
+    for (const w of want) {
+      let c = this.chunks.get(w.key);
+      if (!c) c = { cx: w.cx, cz: w.cz, items: null, tier: null, plants: null, coverGroup: null };
+      this.chunks.set(w.key, c);
+      if (c.tier !== w.tier && builds < budget) {
+        c.items ??= placePlants(this.world, this.data, w.cx * CHUNK, w.cz * CHUNK, CHUNK);
+        disposeGroup(c.plants);
+        c.plants = w.tier === 'near' ? buildNear(c.items, this.assets, this.shadows, this.data) : buildFar(c.items, this.shadows, this.data);
+        this.group.add(c.plants);
+        c.tier = w.tier;
+        builds++;
+      }
+      if (w.cover && !c.coverGroup && builds < budget) {
+        const items = placeCover(this.world, this.data, w.cx * CHUNK, w.cz * CHUNK, CHUNK, t.coverDensity);
+        c.coverGroup = buildCover(items, this.assets, this.data);
+        this.group.add(c.coverGroup);
+        builds++;
+      } else if (!w.cover && c.coverGroup && w.d > t.cover * 1.15) {
+        disposeGroup(c.coverGroup);
+        c.coverGroup = null;
+      }
+    }
+    return builds;
+  }
+
+  dispose() {
+    for (const key of [...this.chunks.keys()]) this.drop(key);
+    this.scene.remove(this.group);
+  }
 }

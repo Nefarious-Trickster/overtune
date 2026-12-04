@@ -121,7 +121,7 @@ export class Hud {
         const s = this.view.stats();
         const c = this.view.controls.cur;
         $('debug').textContent =
-          `${this.fps} fps\ndraw calls ${s.calls}\ntriangles ${(s.triangles / 1000).toFixed(0)}k\nchunks ${s.chunks}\n` +
+          `${this.fps} fps\ndraw calls ${s.calls}\ntriangles ${(s.triangles / 1000).toFixed(0)}k\nchunks ${s.chunks} · plant chunks ${s.plants}\ngraphics ${s.quality}\n` +
           `cam ${c.x.toFixed(0)},${c.z.toFixed(0)} zoom ${c.dist.toFixed(0)}\nday ${w.day}`;
       }
     }

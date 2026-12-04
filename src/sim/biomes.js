@@ -53,7 +53,7 @@ export function classifyBiome(h, t, m) {
   if (h <= 0) return Biome.WATER;
   if (h >= MOUNTAIN_HEIGHT) return Biome.MOUNTAIN;
   if (t < 0.17) return Biome.SNOW;
-  if (h < 0.9 && t > 0.3 && m < 0.72) return Biome.BEACH;
+  if (h < 1.3 && t > 0.3 && m < 0.72) return Biome.BEACH;
   if (t < 0.3) return h >= HILL_HEIGHT ? Biome.HILLS : Biome.TUNDRA;
   if (h >= HILL_HEIGHT) {
     if (t > 0.7 && m < 0.45) return Biome.BADLANDS;

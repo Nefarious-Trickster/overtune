@@ -1,6 +1,6 @@
 // WorldView: everything that draws a world. It reads the World but never
 // changes it, so the simulation stays independent of rendering.
-import * as THREE from '../../vendor/three.module.min.js';
+import * as THREE from 'three';
 import { mulberry32, seedFrom } from '../sim/rng.js';
 import { sharedUniforms } from './shaders.js';
 import { TerrainData } from './terrainData.js';
@@ -8,21 +8,60 @@ import { Terrain } from './terrain.js';
 import { Water, Sky, Clouds } from './atmosphere.js';
 import { GodCamera } from './godCamera.js';
 import { buildOverlayTexture } from './overlays.js';
+import { Flora } from './flora.js';
+import { loadNatureAssets } from './assets.js';
+import { PostStack } from './post.js';
+import { COLORS } from './palette.js';
+
+/** Graphics presets. */
+export const QUALITY = {
+  low: { label: 'Low', pixelRatio: 1, shadows: 0, samples: 0, bloom: false, terrain: 0.7, flora: 'low' },
+  medium: { label: 'Medium', pixelRatio: 1.5, shadows: 2048, samples: 4, bloom: true, terrain: 0.85, flora: 'medium' },
+  high: { label: 'High', pixelRatio: 2, shadows: 4096, samples: 4, bloom: true, terrain: 1, flora: 'high' },
+};
+
+const _X = new THREE.Vector3(1, 0, 0);
+const _Y = new THREE.Vector3(0, 1, 0);
+const _r = new THREE.Vector3();
+const _u = new THREE.Vector3();
+const _p = new THREE.Vector3();
 
 export class WorldView {
   constructor(canvas) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.info.autoReset = false;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.5, 6000);
     this.sky = new Sky(this.scene);
+    this.scene.fog = new THREE.FogExp2(0xffffff, 0.002);
+    this.scene.fog.color = sharedUniforms.uFogColor.value;
+
+    // The sun casts real shadows from a box that follows the camera.
+    this.sun = new THREE.DirectionalLight(new THREE.Color(COLORS.sun), 2.35);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.04;
+    this.scene.add(this.sun, this.sun.target);
+    this.hemi = new THREE.HemisphereLight(new THREE.Color(COLORS.hemiSky), new THREE.Color(COLORS.hemiGround), 4.3);
+    this.scene.add(this.hemi);
+
+    this.post = new PostStack(this.renderer, this.scene, this.camera);
+    this.assets = null;
+    loadNatureAssets().then((a) => {
+      this.assets = a;
+      if (a && this.flora) this.flora.setAssets(a);
+    });
     this.world = null;
     this.overlayKey = null;
     this.overlayTex = null;
     this.time = 0;
     this.ray = new THREE.Raycaster();
     this.ndc = new THREE.Vector2();
+    this.qualityKey = null;
+    this.setQuality('high');
     this.resize();
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
@@ -34,6 +73,33 @@ export class WorldView {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.post?.setSize();
+  }
+
+  setQuality(key) {
+    const q = QUALITY[key] ?? QUALITY.high;
+    this.qualityKey = QUALITY[key] ? key : 'high';
+    this.quality = q;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+    const shadows = q.shadows > 0;
+    this.renderer.shadowMap.enabled = shadows;
+    this.sun.castShadow = shadows;
+    if (shadows && this.sun.shadow.mapSize.x !== q.shadows) {
+      this.sun.shadow.mapSize.set(q.shadows, q.shadows);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.post.configure({ samples: q.samples, bloom: q.bloom });
+    this.resize();
+    if (this.terrain) {
+      this.terrain.quality = q.terrain;
+      this.terrain.setShadows(shadows);
+    }
+    this.flora?.setQuality(q.flora, shadows);
+    // Every material must recompile when shadows switch on or off.
+    this.scene.traverse((o) => {
+      if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true;
+    });
   }
 
   /** Show a world. Pass the previous camera state to keep the view. */
@@ -42,6 +108,11 @@ export class WorldView {
     this.world = world;
     this.data = new TerrainData(world);
     this.terrain = new Terrain(world, this.data, this.scene);
+    this.terrain.quality = this.quality.terrain;
+    this.terrain.setShadows(this.quality.shadows > 0);
+    this.flora = new Flora(world, this.data, this.scene, this.terrain);
+    this.flora.setQuality(this.quality.flora, this.quality.shadows > 0);
+    if (this.assets) this.flora.setAssets(this.assets);
     this.water = new Water(world, this.scene);
     this.clouds = new Clouds(world, this.scene, mulberry32(seedFrom(String(world.params.seed)) + 7));
     this.controls = new GodCamera(this.camera, this.canvas, world);
@@ -52,11 +123,13 @@ export class WorldView {
     if (this.overlayKey) this.setOverlay(this.overlayKey);
     // Build the visible terrain straight away so the first frame is complete.
     this.updateStreaming(1000);
+    this.flora.update(this.camera.position, 1000);
   }
 
   clearWorld() {
     if (!this.world) return;
     this.terrain.dispose();
+    this.flora.dispose();
     this.water.dispose();
     this.clouds.dispose();
     this.controls.dispose();
@@ -84,6 +157,38 @@ export class WorldView {
     return this.terrain.update(this.camera.position, this.viewDistance(), budget);
   }
 
+  /** Point the sun's shadow box at what the camera is looking at. */
+  updateSun() {
+    const c = this.controls.cur;
+    const dir = sharedUniforms.uSunDir.value;
+    const ext = THREE.MathUtils.clamp(c.dist * 1.25, 40, 700);
+    const cam = this.sun.shadow.camera;
+    const size = this.sun.shadow.mapSize.x;
+    // Snap the centre to whole shadow texels so edges do not shimmer as we move.
+    const texel = (ext * 2) / size;
+    const up = Math.abs(dir.y) > 0.99 ? _X : _Y;
+    _r.crossVectors(up, dir).normalize();
+    _u.crossVectors(dir, _r);
+    _p.set(c.x, Math.max(0, c.y ?? 0), c.z);
+    const a = Math.round(_p.dot(_r) / texel) * texel;
+    const b = Math.round(_p.dot(_u) / texel) * texel;
+    const d = _p.dot(dir);
+    _p.copy(_r).multiplyScalar(a).addScaledVector(_u, b).addScaledVector(dir, d);
+    this.sun.target.position.copy(_p);
+    this.sun.position.copy(_p).addScaledVector(dir, 400);
+    this.sun.target.updateMatrixWorld();
+    if (cam.right !== ext) {
+      cam.left = -ext;
+      cam.right = ext;
+      cam.top = ext;
+      cam.bottom = -ext;
+      cam.near = 1;
+      cam.far = 900;
+      cam.updateProjectionMatrix();
+    }
+    this.sun.shadow.normalBias = 0.02 + ext * 0.0006;
+  }
+
   update(dt) {
     if (!this.world) return;
     this.time += dt;
@@ -92,12 +197,20 @@ export class WorldView {
     sharedUniforms.uCamPos.value.copy(this.camera.position);
     const vd = this.viewDistance();
     sharedUniforms.uFogDensity.value = 0.62 / vd;
+    this.scene.fog.density = sharedUniforms.uFogDensity.value;
     this.sky.follow(this.camera);
+    this.clouds.update(this.time);
+    this.updateSun();
     this.updateStreaming();
+    this.flora.update(this.camera.position, 2);
+    // Tilt-shift reads as a miniature world close in; fade it out far away.
+    const dist = this.controls.cur.dist;
+    this.post.setTilt(0.6 * (1 - THREE.MathUtils.smoothstep(dist, 60, 400)) * Math.min(1, this.controls.cur.pitch / 0.9));
   }
 
   render() {
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.info.reset();
+    this.post.draw();
   }
 
   /**
@@ -167,12 +280,15 @@ export class WorldView {
       calls: info.render.calls,
       triangles: info.render.triangles,
       chunks: this.terrain?.stats.chunks ?? 0,
+      plants: this.flora?.chunks.size ?? 0,
+      quality: this.qualityKey,
     };
   }
 
   dispose() {
     this.clearWorld();
     this.sky.dispose();
+    this.post.dispose();
     window.removeEventListener('resize', this.onResize);
     this.renderer.dispose();
   }

@@ -5,6 +5,7 @@ import { Biome, SNOWLINE_HEIGHT } from '../sim/biomes.js';
 import { Surface } from '../sim/world.js';
 import { createNoise2D } from '../sim/noise.js';
 import { seedFrom } from '../sim/rng.js';
+import * as THREE from 'three';
 import { BIOME_COLORS, COLORS, hexToRgb } from './palette.js';
 
 function smoothstep(a, b, x) {
@@ -13,6 +14,14 @@ function smoothstep(a, b, x) {
 }
 
 const mix = (a, b, t) => a + (b - a) * t;
+
+/** Catmull-Rom interpolation between p1 and p2. */
+function cubic(p0, p1, p2, p3, t) {
+  const a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
+  const b = p0 - 2.5 * p1 + 2 * p2 - 0.5 * p3;
+  const c = -0.5 * p0 + 0.5 * p2;
+  return ((a * t + b) * t + c) * t + p1;
+}
 
 export class TerrainData {
   constructor(world) {
@@ -28,7 +37,55 @@ export class TerrainData {
       this.biomeRgb[id] = [hexToRgb(a), hexToRgb(b)];
     }
     this.c = Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, hexToRgb(v)]));
+    this.ao = new Float32Array(n).fill(1);
+    this.normalBytes = new Uint8Array(n * 4);
+    this.normalTexture = new THREE.DataTexture(this.normalBytes, world.width, world.depth, THREE.RGBAFormat, THREE.UnsignedByteType);
+    this.normalTexture.magFilter = THREE.LinearFilter;
+    this.normalTexture.minFilter = THREE.LinearFilter;
+    this.normalTexture.flipY = false;
     this.update(0, 0, world.width, world.depth);
+  }
+
+  /** Smooth (Catmull-Rom) height at any point; matches the close-up terrain mesh. */
+  heightAt(x, z) {
+    const w = this.world;
+    const W = w.width;
+    const D = w.depth;
+    if (x < 0 || z < 0 || x > W - 1 || z > D - 1) return w.sampleHeight(x, z);
+    const ix = Math.floor(x);
+    const iz = Math.floor(z);
+    const fx = x - ix;
+    const fz = z - iz;
+    const H = w.height;
+    const row = (zz) => {
+      zz = zz < 0 ? 0 : zz >= D ? D - 1 : zz;
+      const o = zz * W;
+      const p0 = H[o + (ix - 1 < 0 ? 0 : ix - 1)];
+      const p1 = H[o + ix];
+      const p2 = H[o + (ix + 1 >= W ? W - 1 : ix + 1)];
+      const p3 = H[o + (ix + 2 >= W ? W - 1 : ix + 2)];
+      return cubic(p0, p1, p2, p3, fx);
+    };
+    return cubic(row(iz - 1), row(iz), row(iz + 1), row(iz + 2), fz);
+  }
+
+  /** Bilinear painted colour (sRGB) at any point, into out. */
+  colorAt(x, z, out) {
+    const W = this.world.width;
+    const D = this.world.depth;
+    x = Math.min(W - 1, Math.max(0, x));
+    z = Math.min(D - 1, Math.max(0, z));
+    const ix = Math.min(W - 2, Math.floor(x));
+    const iz = Math.min(D - 2, Math.floor(z));
+    const fx = x - ix;
+    const fz = z - iz;
+    const c = this.color;
+    for (let k = 0; k < 3; k++) {
+      const a = c[(iz * W + ix) * 3 + k] * (1 - fx) + c[(iz * W + ix + 1) * 3 + k] * fx;
+      const b = c[((iz + 1) * W + ix) * 3 + k] * (1 - fx) + c[((iz + 1) * W + ix + 1) * 3 + k] * fx;
+      out[k] = a * (1 - fz) + b * fz;
+    }
+    return out;
   }
 
   /** Recompute a rectangle of cells (inclusive start, exclusive end). */
@@ -41,6 +98,7 @@ export class TerrainData {
     x1 = Math.min(W, x1);
     z1 = Math.min(D, z1);
     this.updateNormals(x0, z0, x1, z1);
+    this.updateAO(x0, z0, x1, z1);
     const raw = new Float32Array((x1 - x0) * (z1 - z0) * 3);
     const rawGlow = new Float32Array((x1 - x0) * (z1 - z0));
     // Pad by one cell so the blur has neighbours.
@@ -94,10 +152,43 @@ export class TerrainData {
       for (let x = x0; x < x1; x++) {
         const k = (z - z0) * rw + (x - x0);
         const i = z * W + x;
-        this.color[i * 3] = raw[k * 3];
-        this.color[i * 3 + 1] = raw[k * 3 + 1];
-        this.color[i * 3 + 2] = raw[k * 3 + 2];
+        // Baked shading: valleys and the ground under woods sit in shade.
+        const shade = this.ao[i] * (1 - (w.height[i] > 0 ? (w.flora[i] / 255) * 0.22 : 0));
+        this.color[i * 3] = raw[k * 3] * shade;
+        this.color[i * 3 + 1] = raw[k * 3 + 1] * shade;
+        this.color[i * 3 + 2] = raw[k * 3 + 2] * (shade * 0.94 + 0.06);
         this.glow[i] = rawGlow[k];
+      }
+    }
+    this.normalTexture.needsUpdate = true;
+  }
+
+  /** Ambient occlusion from the heightmap: how much sky each cell can see. */
+  updateAO(x0, z0, x1, z1) {
+    const w = this.world;
+    const W = w.width;
+    const D = w.depth;
+    const H = w.height;
+    const dirs = [];
+    for (let a = 0; a < 8; a++) dirs.push([Math.cos((a / 8) * Math.PI * 2), Math.sin((a / 8) * Math.PI * 2)]);
+    const steps = [1.5, 3.5, 7, 12];
+    for (let z = z0; z < z1; z++) {
+      for (let x = x0; x < x1; x++) {
+        const i = z * W + x;
+        const h = Math.max(0, H[i]);
+        let occ = 0;
+        for (const [dx, dz] of dirs) {
+          let maxSlope = 0;
+          for (const s of steps) {
+            const sx = Math.round(x + dx * s);
+            const sz = Math.round(z + dz * s);
+            if (sx < 0 || sz < 0 || sx >= W || sz >= D) break;
+            const slope = (Math.max(0, H[sz * W + sx]) - h) / s;
+            if (slope > maxSlope) maxSlope = slope;
+          }
+          occ += Math.atan(maxSlope) / (Math.PI / 2);
+        }
+        this.ao[i] = 1 - Math.min(0.55, (occ / 8) * 1.25);
       }
     }
   }
@@ -121,6 +212,11 @@ export class TerrainData {
         this.normal[i] = nx / len;
         this.normal[i + 1] = ny / len;
         this.normal[i + 2] = nz / len;
+        const j = (z * W + x) * 4;
+        this.normalBytes[j] = Math.round((nx / len) * 127.5 + 127.5);
+        this.normalBytes[j + 1] = Math.round((ny / len) * 127.5 + 127.5);
+        this.normalBytes[j + 2] = Math.round((nz / len) * 127.5 + 127.5);
+        this.normalBytes[j + 3] = 255;
       }
     }
   }

@@ -1,6 +1,6 @@
 // Debug and inspect overlays painted over the terrain as a map-sized texture.
 // Later phases add population, wealth, religion, food and war here.
-import * as THREE from '../../vendor/three.module.min.js';
+import * as THREE from 'three';
 import { BIOMES, METRES_PER_UNIT, tempToCelsius } from '../sim/biomes.js';
 import { BIOME_OVERLAY, hexToRgb } from './palette.js';
 

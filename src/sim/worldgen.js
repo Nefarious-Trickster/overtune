@@ -4,6 +4,7 @@ import { World, Surface, WORLD_SIZES } from './world.js';
 import { createNoise2D, fbm, ridged } from './noise.js';
 import { mulberry32, seedFrom } from './rng.js';
 import { Biome, BIOMES, classifyBiome, FLORA_BASE, SNOWLINE_HEIGHT } from './biomes.js';
+import { erode } from './erosion.js';
 
 export const DEFAULT_PARAMS = Object.freeze({
   name: 'New World',
@@ -121,15 +122,21 @@ export function generateWorld(input, onProgress = () => {}) {
         (h > 0 && h < 3 ? 0.06 : 0);
       M[i] = clamp01(m);
     }
-    if ((z & 31) === 0) onProgress((z / D) * 0.6, 'Raising the land');
+    if ((z & 31) === 0) onProgress((z / D) * 0.5, 'Raising the land');
   }
 
-  // ---- 2. Volcanoes --------------------------------------------------------------
-  onProgress(0.6, 'Kindling the deep fires');
+  // ---- 2. Rain wears the land -----------------------------------------------------
+  if (!blank) {
+    onProgress(0.5, 'Carving the valleys');
+    erode(H, W, D, mulberry32(base + 31), {}, (f) => onProgress(0.5 + f * 0.15, 'Carving the valleys'));
+  }
+
+  // ---- 3. Volcanoes --------------------------------------------------------------
+  onProgress(0.65, 'Kindling the deep fires');
   const isVolcano = new Uint8Array(W * D);
   if (!blank) placeVolcanoes(world, p, base, isVolcano);
 
-  // ---- 3. Biomes, flora, final layers -------------------------------------------
+  // ---- 4. Biomes, flora, final layers -------------------------------------------
   onProgress(0.75, 'Seeding the wilds');
   for (let z = 0; z < D; z++) {
     for (let x = 0; x < W; x++) {
