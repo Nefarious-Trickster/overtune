@@ -1,7 +1,7 @@
 // Genesis entry point: menus, the game lifecycle and the main loop.
 import { WorldView } from './render/view.js';
 import { Hud } from './ui/hud.js';
-import { $, el, toast, showModal, hideModal, topModal, cancelTopModal, askText, confirmBox } from './ui/dom.js';
+import { $, el, toast, feed, showModal, hideModal, topModal, cancelTopModal, askText, confirmBox } from './ui/dom.js';
 import { World, WORLD_SIZES } from './sim/world.js';
 import { generateWorld, resolveParams } from './sim/worldgen.js';
 import { Simulation, describeDate } from './sim/simulation.js';
@@ -12,7 +12,7 @@ import { GodHand } from './ui/hotbar.js';
 import { versionOf } from './build.js';
 import { LifeSystem } from './sim/life.js';
 import { SettlementSystem } from './sim/settlements.js';
-import { FireSystem, WeatherSystem, GrowthSystem } from './sim/nature.js';
+import { FireSystem, WeatherSystem, GrowthSystem, syncWind } from './sim/nature.js';
 
 const TITLE_SEED = 'raven-crown-7031';
 
@@ -206,6 +206,7 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
   game.world = world;
   game.sim = new Simulation(world);
   game.sim.systems.push(new LifeSystem(), new SettlementSystem(), new FireSystem(), new WeatherSystem(), new GrowthSystem());
+  syncWind(world);
   game.slotId = slotId;
   game.slotName = slotName;
   game.savedDay = slotId ? world.day : null;
@@ -233,7 +234,7 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
   game.chronicleSeen = world.chronicle.length;
   if (isNew) {
     const last = world.chronicle[world.chronicle.length - 1];
-    if (last) toast(last.text, { ms: 4500 });
+    if (last) feed(last.text);
   }
   hud.showHint('W A S D to move · Wheel to zoom · Right-drag to pan · Middle-drag to rotate · Esc for menu', 7000);
   clearTimeout(game.hintTimer);
@@ -243,12 +244,16 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
   $('view').focus();
 }
 
+/** Chronicle events worth a line in the feed, and those that are bad news. */
+const FEED_KINDS = new Set(['settlement', 'village', 'growth', 'building', 'famine', 'ruin', 'disaster', 'leader', 'kingdom']);
+const BAD_KINDS = new Set(['famine', 'ruin', 'disaster']);
+
 /** Tell the player about new events in the chronicle. */
 function onChronicle() {
   const list = game.world.chronicle;
   for (let k = Math.max(game.chronicleSeen ?? 0, list.length - 3); k < list.length; k++) {
     const e = list[k];
-    if (['settlement', 'village', 'growth', 'famine', 'ruin', 'disaster', 'leader'].includes(e.kind)) toast(e.text, { ms: 5000 });
+    if (FEED_KINDS.has(e.kind)) feed(e.text, { bad: BAD_KINDS.has(e.kind) });
   }
   game.chronicleSeen = list.length;
 }

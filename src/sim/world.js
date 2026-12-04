@@ -41,10 +41,10 @@ const LAYERS = [
 ];
 
 export const WORLD_SIZES = [
-  { key: 'small', name: 'Small', cells: 256 },
-  { key: 'medium', name: 'Medium', cells: 384 },
-  { key: 'large', name: 'Large', cells: 512 },
-  { key: 'vast', name: 'Vast', cells: 768 },
+  { key: 'small', name: 'Small', cells: 384 },
+  { key: 'medium', name: 'Medium', cells: 512 },
+  { key: 'large', name: 'Large', cells: 768 },
+  { key: 'vast', name: 'Vast', cells: 1024 },
 ];
 
 export class World {
@@ -78,6 +78,8 @@ export class World {
     this.fires = new Map();
     /** Rain storms: { x, z, radius, days }. */
     this.storms = [];
+    /** Today's wind: a, the direction it blows toward (radians, 0 = east); s, strength 0..1. */
+    this.wind = { a: 0, s: 0.4 };
     /** Cells growing back: cell index -> flora it is heading for (0..255). */
     this.regrow = new Map();
   }
@@ -171,6 +173,7 @@ export class World {
       nextId: this.nextId,
       fires: [...this.fires],
       storms: this.storms,
+      wind: this.wind,
       regrow: [...this.regrow],
     };
   }
@@ -186,6 +189,7 @@ export class World {
     this.nextId = meta.nextId ?? [...this.creatures, ...this.settlements].reduce((m, c) => Math.max(m, c.id + 1), 1);
     this.fires = new Map(meta.fires ?? []);
     this.storms = meta.storms ?? [];
+    this.wind = meta.wind ?? { a: 0, s: 0.4 };
     this.regrow = new Map(meta.regrow ?? []);
   }
 

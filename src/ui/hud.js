@@ -10,6 +10,18 @@ import { SPECIES, populationCounts } from '../sim/life.js';
 import { BUILDINGS, TIERS, Tier, buildingAt, settlementAt, settlementById, describeTask, housing, growthNeeds, isTended } from '../sim/settlements.js';
 import { DAYS_PER_YEAR } from '../sim/simulation.js';
 
+const COMPASS = ['easterly', 'south-easterly', 'southerly', 'south-westerly', 'westerly', 'north-westerly', 'northerly', 'north-easterly'];
+
+/** "Breezy westerly": how strong the wind is and where it blows from. */
+function windWords(wind) {
+  if (!wind) return '';
+  // The wind is named for where it comes from: blowing east means a westerly. North is -z.
+  const from = Math.atan2(-Math.sin(wind.a), -Math.cos(wind.a));
+  const k = (Math.round((from / (Math.PI * 2)) * 8) + 8) % 8;
+  const strength = wind.s < 0.2 ? 'Calm' : wind.s < 0.45 ? 'Light' : wind.s < 0.7 ? 'Breezy' : wind.s < 0.88 ? 'Windy' : 'Stormy';
+  return wind.s < 0.2 ? 'Calm' : `${strength} ${COMPASS[k]}`;
+}
+
 const SPEED_ICONS = ['❚❚', '▶', '▶▶', '▶▶▶'];
 
 function floraWord(f, biome) {
@@ -106,7 +118,7 @@ export class Hud {
   update(dt) {
     const w = this.view.world;
     if (!w || !this.sim) return;
-    const date = describeDate(w.day).text;
+    const date = `${describeDate(w.day).text} · ${windWords(w.wind)}`;
     if (date !== this.lastDate) {
       $('hud-date').textContent = date;
       this.lastDate = date;

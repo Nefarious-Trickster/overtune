@@ -22,6 +22,19 @@ export function toast(text, { error = false, ms = 3200 } = {}) {
   }, ms);
 }
 
+/** A short line in the event feed at the side of the screen: at most four show, each fading on its own. */
+export function feed(text, { bad = false, ms = 7000 } = {}) {
+  const box = $('feed');
+  if (!box) return;
+  const p = el('p', { class: bad ? 'bad' : '' }, text);
+  box.append(p);
+  while (box.children.length > 4) box.firstElementChild.remove();
+  setTimeout(() => {
+    p.classList.add('out');
+    setTimeout(() => p.remove(), 650);
+  }, ms);
+}
+
 const openModals = [];
 
 export function showModal(id) {

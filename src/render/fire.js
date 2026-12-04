@@ -235,8 +235,8 @@ export class FireView {
           for (let k = 0; k < 3; k++) {
             const seed = hash2(x * 11 + k, z * 13, 307);
             const t = (time * (0.35 + seed * 0.3) + seed * 7) % 1;
-            const sx = it.x + WIND.x * t * 3.5 + Math.sin(t * 9 + seed * 20) * 0.35;
-            const sz = it.z + WIND.z * t * 3.5 + Math.cos(t * 7 + seed * 30) * 0.35;
+            const sx = it.x + WIND.x * t * (1 + WIND.speed * 5) + Math.sin(t * 9 + seed * 20) * 0.35;
+            const sz = it.z + WIND.z * t * (1 + WIND.speed * 5) + Math.cos(t * 7 + seed * 30) * 0.35;
             put(flames, sx, it.y + H * 0.7 + t * 5, sz, 0.09, 0.09, seed, 1, 1, (1 - t) * crown);
           }
         }
@@ -273,8 +273,8 @@ export class FireView {
           const period = 7 + seed * 4;
           const t = ((time + seed * period) % period) / period;
           const rise = t * (10 + heat * 10);
-          const px = x + WIND.x * rise * 0.7 + (seed - 0.5);
-          const pz = z + WIND.z * rise * 0.7 + (hash2(x, z, 315) - 0.5);
+          const px = x + WIND.x * rise * (0.25 + WIND.speed * 1.2) + (seed - 0.5);
+          const pz = z + WIND.z * rise * (0.25 + WIND.speed * 1.2) + (hash2(x, z, 315) - 0.5);
           const size = (1.2 + heat * 2) * (0.5 + t * 2.6);
           const alpha = Math.sin(t * Math.PI) ** 1.2 * (0.4 + heat * 0.45);
           const dark = Math.min(1, 0.12 + (1 - heat) * 0.75 + t * 0.35);

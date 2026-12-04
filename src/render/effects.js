@@ -1,8 +1,8 @@
 // Visual effects for the powers: the brush ring, lightning, fire and smoke,
 // rain storms, and puffs where things appear or die. They only read the world.
 import * as THREE from 'three';
-import { litMaterial } from './materials.js';
 import { FireView } from './fire.js';
+import { StormView } from './storms.js';
 import { hash2 } from '../sim/rng.js';
 
 const hot = (r, g, b) => new THREE.Color(r, g, b);
@@ -93,23 +93,8 @@ export class Effects {
     // Fire: flames, sparks, smoke and glow (fire.js).
     this.fire = new FireView(view);
 
-    // Rain: falling streaks under dark storm clouds.
-    this.drops = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.03, 1.2, 0.03),
-      new THREE.MeshBasicMaterial({ color: 0xb8d4ec, transparent: true, opacity: 0.55, depthWrite: false }),
-      5000,
-    );
-    this.drops.count = 0;
-    this.drops.frustumCulled = false;
-    this.stormClouds = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(1, 2),
-      litMaterial({ color: 0x6d7380, transparent: true, opacity: 0.93 }, { key: 'storm', brushScale: 0.2, grain: 0.05 }),
-      800,
-    );
-    this.stormClouds.count = 0;
-    this.stormClouds.frustumCulled = false;
-    this.stormClouds.castShadow = true;
-    this.scene.add(this.drops, this.stormClouds);
+    // Rain storms: clouds, veils of rain, streaks and shadow (storms.js).
+    this.storms = new StormView(view);
 
     this.m = new THREE.Matrix4();
     this.q = new THREE.Quaternion();
@@ -202,47 +187,7 @@ export class Effects {
   }
 
   updateRain(world, time) {
-    const { m, q, p, s } = this;
-    let d = 0;
-    let cl = 0;
-    const maxDrops = this.drops.instanceMatrix.count;
-    const maxClouds = this.stormClouds.instanceMatrix.count;
-    const total = world.storms.reduce((a, st) => a + st.radius * st.radius, 0) || 1;
-    q.identity();
-    world.storms.forEach((st, si) => {
-      const ground = Math.max(0, this.view.data.heightAt(st.x, st.z));
-      const base = ground + 22;
-      const fade = Math.min(1, st.days / 3);
-      // Clouds.
-      const puffs = Math.min(40, Math.round(8 + st.radius * 1.5));
-      for (let j = 0; j < puffs && cl < maxClouds; j++) {
-        const a = hash2(si, j, 3) * Math.PI * 2;
-        const r = Math.sqrt(hash2(j, si, 4)) * st.radius * 0.9;
-        const size = (2.2 + hash2(j, j, si) * 2.6) * (0.6 + st.radius / 25) * fade;
-        p.set(st.x + Math.cos(a) * r, base + hash2(si, j, 8) * 3, st.z + Math.sin(a) * r);
-        s.set(size * 1.3, size * 0.7, size * 1.3);
-        this.stormClouds.setMatrixAt(cl++, m.compose(p, q, s));
-      }
-      // Drops.
-      const share = Math.min(maxDrops - d, Math.round((maxDrops * st.radius * st.radius) / total), Math.round(st.radius * st.radius * 6));
-      for (let j = 0; j < share; j++) {
-        const a = hash2(j, si, 11) * Math.PI * 2;
-        const r = Math.sqrt(hash2(si, j, 12)) * st.radius;
-        const x = st.x + Math.cos(a) * r;
-        const z = st.z + Math.sin(a) * r;
-        const top = base - 1;
-        const bottom = Math.max(0, this.view.data.heightAt(x, z));
-        const span = Math.max(1, top - bottom);
-        const y = top - ((time * 38 + hash2(j, j, si + 1) * 100) % span);
-        p.set(x, y, z);
-        s.set(1, fade, 1);
-        this.drops.setMatrixAt(d++, m.compose(p, q, s));
-      }
-    });
-    this.drops.count = d;
-    this.stormClouds.count = cl;
-    this.drops.instanceMatrix.needsUpdate = true;
-    this.stormClouds.instanceMatrix.needsUpdate = true;
+    this.storms.update(world, time, this.flash);
   }
 
   clear() {
@@ -250,7 +195,7 @@ export class Effects {
     for (const p of this.puffs) this.scene.remove(p.mesh);
     this.bolts = [];
     this.puffs = [];
-    this.drops.count = this.stormClouds.count = 0;
+    this.storms.clear();
     this.fire.clear();
     this.ring.hide();
   }

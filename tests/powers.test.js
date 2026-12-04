@@ -6,7 +6,7 @@ import { World, Surface } from '../src/sim/world.js';
 import { Biome } from '../src/sim/biomes.js';
 import { Simulation } from '../src/sim/simulation.js';
 import { sculpt } from '../src/sim/terraform.js';
-import { ignite, strike, addRain, FireSystem, WeatherSystem, GrowthSystem } from '../src/sim/nature.js';
+import { ignite, strike, addRain, syncWind, FireSystem, WeatherSystem, GrowthSystem } from '../src/sim/nature.js';
 import { LifeSystem, spawnCreature, killInRadius, walkable, populationCounts } from '../src/sim/life.js';
 
 const blank = () => generateWorld({ seed: 'powers', size: 'small', mode: 'blank' });
@@ -53,48 +53,114 @@ function denseForest(w) {
   return findCell(w, (i, x, z) => w.biome[i] === Biome.FOREST && dense(x, z));
 }
 
-test('fire creeps through forest over weeks, leaving charred trees and ash', () => {
-  const w = land();
-  const sim = new Simulation(w);
-  sim.systems.push(new FireSystem());
-  const c = denseForest(w);
-  assert.ok(c, 'a dense forest exists');
-  assert.ok(ignite(w, c.i));
-  run(sim, 3);
-  // A few days in, the first trees are still burning and it has not run far.
-  assert.ok(w.fires.has(c.i), 'still burning after 3 days');
-  assert.ok(w.flora[c.i] > 60, `the cell is not yet gone (${w.flora[c.i]})`);
-  let far = 0;
-  for (const i of w.fires.keys()) far = Math.max(far, Math.hypot((i % w.width) - c.x, Math.floor(i / w.width) - c.z));
-  assert.ok(far < 4, `after 3 days the fire reached ${far.toFixed(1)} cells`);
-  run(sim, 40);
-  assert.ok(!w.fires.has(c.i), 'the first cell has burnt out');
-  assert.ok(w.snags[c.i] > 80, `dead trees stand (${w.snags[c.i]})`);
-  assert.ok(w.scorch[c.i] > 150, `ash lies on the ground (${w.scorch[c.i]})`);
-  assert.equal(w.maturity[c.i], 0, 'what grows back starts from seed');
-  let burnt = 0;
-  for (let i = 0; i < w.snags.length; i++) if (w.snags[i] > 40) burnt++;
-  assert.ok(burnt > 8, `fire spread to ${burnt} cells`);
-});
-
-test('fire runs further downwind than upwind', () => {
-  let east = 0;
-  let west = 0;
-  for (let trial = 0; trial < 3; trial++) {
-    const w = land();
-    const sim = new Simulation(w);
-    sim.systems.push(new FireSystem());
-    const c = denseForest(w);
-    ignite(w, c.i, 0.8);
-    run(sim, 30);
-    for (let i = 0; i < w.snags.length; i++) {
-      if (w.snags[i] < 20 && !w.fires.has(i)) continue;
-      const dx = (i % w.width) - c.x;
-      if (dx > 0) east += dx;
-      else west -= dx;
+/** A flat patch of land on a blank world, all one kind of ground. */
+function patch(w, x0, z0, x1, z1, { biome = Biome.GRASSLAND, flora = 200, maturity = 255, moisture = 60, height = 3 } = {}) {
+  for (let z = z0; z < z1; z++) {
+    for (let x = x0; x < x1; x++) {
+      const i = z * w.width + x;
+      w.height[i] = height;
+      w.biome[i] = biome;
+      w.flora[i] = flora;
+      w.maturity[i] = maturity;
+      w.moisture[i] = moisture;
     }
   }
-  assert.ok(east > west, `east ${east} west ${west}`);
+}
+
+function fireWorld(wind = { a: 0, s: 0 }, day = 100) {
+  const w = blank();
+  w.day = day; // summer
+  w.wind = wind;
+  syncWind(w);
+  const sim = new Simulation(w);
+  sim.systems.push(new FireSystem());
+  return { w, sim };
+}
+
+/** Furthest burnt or burning cell from a point. */
+function reach(w, cx, cz) {
+  let far = 0;
+  for (let i = 0; i < w.scorch.length; i++) {
+    if (!w.fires.has(i) && w.scorch[i] < 60) continue;
+    far = Math.max(far, Math.hypot((i % w.width) - cx, Math.floor(i / w.width) - cz));
+  }
+  return far;
+}
+
+test('grass fires run fast and burn out quickly; forest fires creep and burn for days', () => {
+  const g = fireWorld();
+  patch(g.w, 100, 100, 220, 220, { biome: Biome.GRASSLAND, flora: 170, maturity: 0 });
+  const f = fireWorld();
+  patch(f.w, 100, 100, 220, 220, { biome: Biome.FOREST, flora: 230, maturity: 255 });
+  for (const t of [g, f]) ignite(t.w, 160 * t.w.width + 160, 0.5);
+  run(g.sim, 4);
+  run(f.sim, 4);
+  const gr = reach(g.w, 160, 160);
+  const fr = reach(f.w, 160, 160);
+  assert.ok(gr > fr * 2.5, `grass reached ${gr.toFixed(1)}, forest ${fr.toFixed(1)}`);
+  assert.ok(gr > 10 && fr < 9, `grass ${gr.toFixed(1)} forest ${fr.toFixed(1)}`);
+  // The first grass is long out; the first trees are still alight.
+  assert.ok(!g.w.fires.has(160 * g.w.width + 160), 'grass burnt out');
+  assert.ok(f.w.fires.has(160 * f.w.width + 160), 'forest still burning');
+  run(f.sim, 14);
+  const c = 160 * f.w.width + 160;
+  assert.ok(!f.w.fires.has(c), 'the first trees have burnt out');
+  assert.ok(f.w.snags[c] > 80, `dead trees stand (${f.w.snags[c]})`);
+  assert.ok(f.w.scorch[c] > 150, `ash lies on the ground (${f.w.scorch[c]})`);
+  assert.equal(f.w.maturity[c], 0, 'what grows back starts from seed');
+});
+
+test('fire runs far downwind and backs slowly into the wind', () => {
+  const { w, sim } = fireWorld({ a: 0, s: 0.8 });
+  patch(w, 60, 120, 260, 200, { flora: 170, maturity: 0 });
+  ignite(w, 160 * w.width + 160, 0.5);
+  run(sim, 3);
+  let east = 0;
+  let west = 0;
+  for (let i = 0; i < w.scorch.length; i++) {
+    if (!w.fires.has(i) && w.scorch[i] < 60) continue;
+    const dx = (i % w.width) - 160;
+    east = Math.max(east, dx);
+    west = Math.max(west, -dx);
+  }
+  assert.ok(east > west * 3, `east ${east} west ${west}`);
+});
+
+test('fire runs uphill faster than down', () => {
+  const { w, sim } = fireWorld();
+  patch(w, 100, 100, 220, 220, { flora: 170, maturity: 0 });
+  // A slope rising to the north (lower z).
+  for (let z = 100; z < 220; z++) for (let x = 100; x < 220; x++) w.height[z * w.width + x] = 3 + (220 - z) * 0.25;
+  ignite(w, 160 * w.width + 160, 0.5);
+  run(sim, 2);
+  let up = 0;
+  let down = 0;
+  for (let i = 0; i < w.scorch.length; i++) {
+    if (!w.fires.has(i) && w.scorch[i] < 60) continue;
+    const dz = Math.floor(i / w.width) - 160;
+    up = Math.max(up, -dz);
+    down = Math.max(down, dz);
+  }
+  assert.ok(up > down * 1.8, `up ${up} down ${down}`);
+});
+
+test('roads, water, wet ground and burnt land stop a fire', () => {
+  const { w, sim } = fireWorld({ a: 0, s: 0.5 });
+  patch(w, 100, 100, 220, 220, { flora: 170, maturity: 0 });
+  // A road across the way east, a wet meadow to the south, ash to the north.
+  for (let z = 100; z < 220; z++) w.surface[z * w.width + 175] |= Surface.ROAD;
+  patch(w, 100, 168, 220, 220, { flora: 170, maturity: 0, moisture: 255 });
+  w.day = 10; // spring: damp
+  for (let z = 100; z < 150; z++) for (let x = 100; x < 220; x++) w.flora[z * w.width + x] = 4;
+  ignite(w, 160 * w.width + 160, 0.5);
+  run(sim, 12);
+  for (let i = 0; i < w.scorch.length; i++) {
+    if (!w.fires.has(i) && w.scorch[i] < 60) continue;
+    const x = i % w.width;
+    const z = Math.floor(i / w.width);
+    assert.ok(x < 175 && z < 168 && z >= 150, `fire got to ${x},${z}`);
+  }
+  assert.ok(reach(w, 160, 160) > 3, 'it did burn the dry meadow');
 });
 
 test('burnt forest grows back over years: grass first, then trees', () => {

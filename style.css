@@ -180,6 +180,10 @@ body.at-title #labels { display: none; }
 .toast { background: var(--panel-solid); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 18px; font-size: 15px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); animation: toast-in 0.25s ease-out; }
 .toast.err { border-color: rgba(212, 102, 79, 0.6); }
 .toast.out { opacity: 0; transition: opacity 0.4s; }
+#feed { position: absolute; left: 12px; top: 96px; width: 300px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+#feed p { margin: 0; padding: 5px 10px; font-size: 13px; line-height: 1.35; color: var(--ink); background: rgba(14, 16, 20, 0.55); border-left: 2px solid var(--gold); border-radius: 0 6px 6px 0; animation: toast-in 0.25s ease-out; transition: opacity 0.6s; }
+#feed p.bad { border-left-color: #d4664f; }
+#feed p.out { opacity: 0; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } }
 
 body.at-title #hud { display: none; }
