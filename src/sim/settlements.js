@@ -720,7 +720,7 @@ function ringSite(world, s, type) {
   const stone = type === 'walls';
   const within = (b) => {
     const z = BUILDINGS[b.type].zone;
-    return z !== 'wood' && z !== 'stone' && z !== 'shore' && z !== 'farm' && z !== 'mill';
+    return z !== 'wood' && z !== 'stone' && z !== 'shore' && z !== 'farm' && z !== 'mill' && z !== 'edge' && b.type !== 'castle';
   };
   const others = world.settlements.flatMap((o) => (o === s ? [] : o.buildings.filter((b) => b.line)));
   const avoid = (x, z) => others.some((b) => Math.abs(b.x - x) < 80 && Math.abs(b.z - z) < 80 && distToWall(b, x, z) < 2.5);
@@ -1755,7 +1755,8 @@ export class SettlementSystem {
     const site = findSite(world, s, type, rand, sim, this);
     if (!site) {
       s.wants = null;
-      s.blocked = { type, day: world.day };
+      // It will not fit for now: try other things before this again.
+      s.blocked = { ...(s.blocked?.type ? {} : s.blocked), [type]: world.day };
       return;
     }
     const cost = costOf(site);
@@ -1782,14 +1783,20 @@ export class SettlementSystem {
     const have = (t) => s.buildings.reduce((n, b) => n + (b.type === t ? 1 : 0), 0);
     const homeTypes = HOMES[Math.max(0, rank)];
     const pick = () => homeTypes[Math.floor(rand() * homeTypes.length)];
-    if (pop + 1 >= homes) return pick();
     // A site that would not fit is not tried again for a while.
-    const blocked = (t) => s.blocked?.type === t && day - s.blocked.day < 90;
+    const blocked = (t) => s.blocked?.[t] !== undefined && day - s.blocked[t] < 90;
+    let wish = null;
     for (const [t, min, max, n, atPop] of WISHES) {
       if (rank < min || rank > max || pop < atPop || blocked(t)) continue;
       if (t === 'palisade' && have('walls')) continue;
-      if (have(t) < n(pop)) return t;
+      if (have(t) < n(pop)) {
+        wish = t;
+        break;
+      }
     }
+    // Crowded: mostly homes, but the town still gets what its stage needs.
+    if (pop + 1 >= homes) return wish && rand() < 0.35 ? wish : pick();
+    if (wish) return wish;
     // Better homes, a few at a time, when stores allow.
     const below = UPGRADE_BELOW[Math.max(0, rank)];
     const old = s.buildings.some((b) => b.built >= 1 && BUILDINGS[b.type].grade !== undefined && BUILDINGS[b.type].grade < below);

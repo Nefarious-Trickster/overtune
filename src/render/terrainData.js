@@ -35,6 +35,8 @@ const FIELD_COLOURS = [
 const TRODDEN = [0.52, 0.43, 0.3];
 /** Cobbles on the streets and squares of towns. */
 const COBBLE = [0.5, 0.48, 0.45];
+/** Packed earth on streets and tracks. */
+const ROADBED = [0.42, 0.34, 0.24];
 const EARTH = [0.36, 0.28, 0.2];
 
 export class TerrainData {
@@ -404,8 +406,11 @@ export class TerrainData {
       L[2] *= 0.3;
       L[3] = Math.max(0, 1 - L[0] - L[2]);
     } else if (sf & (Surface.BUILT | Surface.ROAD)) {
-      const worn = sf & Surface.ROAD ? 0.78 + n2 * 0.15 : 0.55 + n2 * 0.25;
-      for (let k = 0; k < 3; k++) out[k] = mix(out[k], TRODDEN[k] * (0.9 + n1 * 0.2), worn);
+      // Streets are packed, darker earth; the yards about houses lighter and patchy.
+      const road = sf & Surface.ROAD;
+      const worn = road ? 0.93 + n2 * 0.07 : 0.4 + n2 * 0.25;
+      const tint = road ? ROADBED : TRODDEN;
+      for (let k = 0; k < 3; k++) out[k] = mix(out[k], tint[k] * (0.9 + n1 * 0.2), worn);
       L[1] *= 1 - worn;
       L[3] = mix(L[3], 1 - L[0] - L[2], worn);
     }

@@ -100,7 +100,8 @@ test('a fed and growing camp settles down as a hamlet of roundhouses with fields
   run(sim, DAYS_PER_YEAR * 4);
   assert.ok(rankOf(s) >= 1, s.tier);
   assert.ok(w.chronicle.some((e) => e.kind === 'growth' && e.text.includes('hamlet')));
-  assert.ok(s.buildings.some((b) => b.type === 'roundhouse' && b.built >= 1), 'a roundhouse stands');
+  // A roundhouse stands, unless it has already grown on and replaced them.
+  assert.ok(rankOf(s) >= 2 || s.buildings.some((b) => b.type === 'roundhouse' && b.built >= 1), `a roundhouse stands: ${s.tier} ${s.pop} ${s.buildings.map((b) => b.type)}`);
   assert.ok(s.buildings.some((b) => b.type === 'storehouse'), 'a granary');
   assert.ok(s.fields.length > 0, 'fields');
   const f = s.fields[0];
