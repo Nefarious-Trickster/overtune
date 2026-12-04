@@ -33,6 +33,8 @@ const FIELD_COLOURS = [
   [[0.4, 0.31, 0.22], [0.47, 0.38, 0.27]],
 ];
 const TRODDEN = [0.52, 0.43, 0.3];
+/** Cobbles on the streets and squares of towns. */
+const COBBLE = [0.5, 0.48, 0.45];
 const EARTH = [0.36, 0.28, 0.2];
 
 export class TerrainData {
@@ -393,6 +395,14 @@ export class TerrainData {
       L[1] = 0;
       L[2] *= 0.5;
       L[3] = furrow * (1 - L[2]);
+    } else if (sf & Surface.PAVED) {
+      // Cobbles: grey stone set in the earth, a little uneven.
+      const v = 0.86 + n2 * 0.24;
+      for (let k = 0; k < 3; k++) out[k] = mix(out[k], COBBLE[k] * v, 0.92);
+      L[0] = 0.8;
+      L[1] = 0;
+      L[2] *= 0.3;
+      L[3] = Math.max(0, 1 - L[0] - L[2]);
     } else if (sf & (Surface.BUILT | Surface.ROAD)) {
       const worn = sf & Surface.ROAD ? 0.78 + n2 * 0.15 : 0.55 + n2 * 0.25;
       for (let k = 0; k < 3; k++) out[k] = mix(out[k], TRODDEN[k] * (0.9 + n1 * 0.2), worn);

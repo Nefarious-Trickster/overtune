@@ -18,6 +18,8 @@ export const Surface = Object.freeze({
   BUILT: 16,
   /** A beaten path or street between buildings. */
   ROAD: 32,
+  /** A cobbled street, in towns. */
+  PAVED: 64,
 });
 
 /**

@@ -178,6 +178,11 @@ export class LifeSystem {
       const dz = c.tz - c.z;
       const d = Math.hypot(dx, dz);
       const stepLen = Math.min(d, (speed ?? sp.speed) * move);
+      if (d < 0.3 && c.route?.length) {
+        // On to the next turn of the street.
+        [c.tx, c.tz] = c.route.shift();
+        continue;
+      }
       if (d < 0.05) {
         if (c.state === 'wander') {
           c.pause = this.rand() * (c.species === 'human' ? 1.5 : 3);

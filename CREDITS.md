@@ -1,6 +1,6 @@
 # Credits
 
-Terrain shapes, water, clouds, cacti, tents, campfires, timber piles, the distant stand-in houses, and the roundhouses, granaries, pens, standing stones, wells, smithies, windmills, markets, chapels, temples, keeps, palisades and walls are generated in code. Downloaded assets are listed below.
+Terrain shapes, water, clouds, cacti, tents, campfires, timber piles, the distant stand-in houses, and the roundhouses, granaries, pens, standing stones, wells, smithies, windmills, markets, chapels, temples, keeps, palisades, walls, farmsteads, barns, bakeries, taverns, woodcutters' camps, quarries, fishing huts, stables, churchyards, fountains and castles are generated in code. Downloaded assets are listed below.
 
 | Asset | Source | License |
 |---|---|---|

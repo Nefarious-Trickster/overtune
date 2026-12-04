@@ -8,7 +8,7 @@ import { Biome } from '../src/sim/biomes.js';
 import { Simulation, DAYS_PER_YEAR } from '../src/sim/simulation.js';
 import { mulberry32 } from '../src/sim/rng.js';
 import { LifeSystem, spawnCreature } from '../src/sim/life.js';
-import { SettlementSystem, Tier, TIERS, TIER_ORDER, RULES, housing, foundSettlement, residents, buildingAt, growthNeeds, rankOf, hasBuilt, covers } from '../src/sim/settlements.js';
+import { castleRadius, SettlementSystem, Tier, TIERS, TIER_ORDER, RULES, housing, foundSettlement, residents, buildingAt, growthNeeds, rankOf, hasBuilt, covers } from '../src/sim/settlements.js';
 
 /** A round island of grass and woods in an empty sea, with a lake for fish. */
 function island({ radius = 40, biome = Biome.GRASSLAND, flora = 120 } = {}) {
@@ -120,8 +120,14 @@ test('each stage asks for people, stores and buildings before the next', () => {
   s.pop = 50;
   assert.deepEqual(growthNeeds(s).missing, ['90 people', '150 stone', 'market', 'windmill', 'chapel', 'palisade']);
   s.tier = Tier.CITY;
+  s.pop = 200;
+  s.food = 9000;
+  s.stone = 400;
+  s.vassals = 1;
+  assert.deepEqual(growthNeeds(s).missing, ['keep', 'stone walls', 'great temple', '2 settlements sworn to it']);
+  s.tier = Tier.KINGDOM;
   assert.equal(growthNeeds(s), null);
-  assert.deepEqual(TIER_ORDER.map((t) => TIERS[t].era), ['Tribal age', 'Tribal age', 'Early kingdom age', 'Early kingdom age', 'Medieval age']);
+  assert.deepEqual(TIER_ORDER.map((t) => TIERS[t].era), ['Tribal age', 'Tribal age', 'Early kingdom age', 'Early kingdom age', 'Medieval age', 'Medieval age']);
 });
 
 test('a well-supplied village builds what a town needs, rises, and lays roads', () => {
@@ -175,8 +181,9 @@ test('a crowded settlement sends a band to found a new home', () => {
   assert.equal(child.from, s.name);
   const band = w.creatures.filter((p) => p.home === child.id);
   assert.ok(band.length >= 4);
-  run(sim, 120);
+  run(sim, 240);
   assert.ok(child.settled, 'the band arrived and made camp');
+  assert.ok(Math.hypot(child.x - s.x, child.z - s.z) > RULES.spacing * 0.8, 'far enough away to grow');
   assert.ok(w.chronicle.some((e) => e.text.includes(`from ${s.name}`)));
 });
 
@@ -244,4 +251,81 @@ test('worlds saved before people settled still load', () => {
   assert.deepEqual(w.settlements, []);
   assert.ok(RULES.adultAge > 0);
   void foundSettlement;
+});
+
+test('a village is laid out on streets, with houses facing them', () => {
+  const w = island({ radius: 70 });
+  const { sim, rand } = setup(w, 4);
+  const c = w.width / 2;
+  addPeople(w, 30, c - 4, c, rand);
+  run(sim, 3);
+  const s = w.settlements[0];
+  s.tier = Tier.VILLAGE;
+  s.food = 9000;
+  s.wood = 400;
+  s.stone = 100;
+  run(sim, DAYS_PER_YEAR * 2);
+  assert.ok(s.streets?.filter((st) => st.kind === 'main').length >= 2, 'main streets');
+  // New houses stand beside a street with their doors toward it.
+  const homes = s.buildings.filter((b) => ['cottage', 'longhouse', 'farmhouse'].includes(b.type));
+  assert.ok(homes.length >= 2, `homes ${homes.length}`);
+  for (const b of homes.filter((h) => h.type !== 'farmhouse')) {
+    const door = [b.x + Math.sin(b.rot) * 2, b.z + Math.cos(b.rot) * 2];
+    let near = Infinity;
+    for (const st of s.streets) for (const [x, z] of st.pts) near = Math.min(near, Math.hypot(x - door[0], z - door[1]));
+    assert.ok(near < 1.6, `door ${near.toFixed(2)} from a street`);
+  }
+  let paved = 0;
+  for (let i = 0; i < w.surface.length; i++) if (w.surface[i] & Surface.ROAD) paved++;
+  assert.ok(paved > 30, `street cells ${paved}`);
+  // People live somewhere.
+  assert.ok(w.creatures.filter((p) => p.home === s.id && p.house !== undefined).length > 10);
+});
+
+test('walls keep to their own ground: two neighbours never cross', async () => {
+  const { wallLine, inTerritory } = await import('../src/sim/townplan.js');
+  const w = island({ radius: 80 });
+  const c = w.width / 2;
+  const mk = (id, x, pop) => ({ id, x, z: c, tier: 'town', pop, buildings: [], settled: true });
+  const a = mk(1, c - 14, 80);
+  const b = mk(2, c + 14, 40);
+  w.settlements.push(a, b);
+  for (const s of [a, b]) for (let k = 0; k < 24; k++) s.buildings.push({ type: 'cottage', x: s.x + Math.cos(k) * (4 + k * 0.6), z: s.z + Math.sin(k) * (4 + k * 0.6), r: 1.1 });
+  const la = wallLine(w, a, { margin: 2 });
+  const lb = wallLine(w, b, { margin: 2 });
+  for (const [x, z] of la.pts) assert.ok(!inTerritory(w, b, x, z, 0), 'a wall point on the neighbour\'s ground');
+  for (const [x, z] of lb.pts) assert.ok(!inTerritory(w, a, x, z, 0));
+  // The larger town reaches further.
+  const reach = (s, l) => Math.max(...l.pts.map(([x, z]) => Math.hypot(x - s.x, z - s.z)));
+  assert.ok(reach(a, la) >= reach(b, lb));
+});
+
+test('a city takes vassals, becomes a kingdom, and its castle grows with the realm', () => {
+  const w = island({ radius: 90 });
+  const { sim, people } = setup(w, 6);
+  const c = w.width / 2;
+  const town = (id, x, z, tier, pop) => ({ id, name: `P${id}`, x, z, tier, pop, food: 50000, wood: 2000, stone: 4000, buildings: [], fields: [], picked: [], settled: true, radius: 10 });
+  const city = town(1, c, c, Tier.CITY, 200);
+  const near = [town(2, c + 45, c, Tier.VILLAGE, 60), town(3, c - 45, c, Tier.TOWN, 90)];
+  w.settlements.push(city, ...near);
+  people.realm(w, sim, city);
+  assert.equal(city.vassals, 2);
+  assert.ok(near.every((o) => o.liege === city.id));
+  assert.equal(city.realmPop, 350);
+  assert.ok(w.chronicle.some((e) => e.kind === 'kingdom'));
+  // Tribute flows to the liege.
+  const before = city.food;
+  people.tribute(w, near[0]);
+  assert.ok(city.food > before);
+  // The castle is raised to fit the realm, one level at a time.
+  city.tier = Tier.KINGDOM;
+  const castle = { type: 'castle', x: c, z: c - 20, rot: 0, built: 1, level: 1, r: castleRadius(1) };
+  city.buildings.push(castle);
+  assert.ok(people.growCastle(w, city));
+  assert.equal(castle.upgrade.level, 2);
+  castle.upgrade.built = 1;
+  people.upgraded(w, sim, city, castle);
+  assert.equal(castle.level, 2);
+  assert.equal(castle.r, castleRadius(2));
+  assert.ok(castleRadius(5) > castleRadius(1) * 1.8);
 });

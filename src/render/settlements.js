@@ -10,7 +10,7 @@ import { assetUrl } from '../build.js';
 import { loadEmbeddedGltf } from './embedded.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { litMaterial } from './materials.js';
-import { BUILDINGS, Tier, TIERS, bannerOf, rankOf } from '../sim/settlements.js';
+import { BUILDINGS, Tier, TIERS, bannerOf, rankOf, radiusOf } from '../sim/settlements.js';
 import { buildStructures, loadStructureTextures, MILL_HUB } from './structures.js';
 import { sharedUniforms } from './shaders.js';
 import { hash2 } from '../sim/rng.js';
@@ -18,7 +18,7 @@ import { hash2 } from '../sim/rng.js';
 /** Kit metres to world units: people are 0.62 tall, about 1.8 m. */
 const KIT_SCALE = 0.345;
 /** Chimney tops in kit metres, for smoke. */
-const CHIMNEYS = { cottage: [1.05, 6.1, -0.9], longhouse: [-1.05, 6.0, -1.6], townhouse: [1.05, 8.9, 1.6], hall: [1.6, 6.6, -2.2], roundhouse: [0, 5.2, 0], smithy: [1.2, 6.5, -1.65], tallhouse: [1.05, 12.3, -0.9], guildhall: [2.2, 9.7, -2.6] };
+const CHIMNEYS = { cottage: [1.05, 6.1, -0.9], longhouse: [-1.05, 6.0, -1.6], townhouse: [1.05, 8.9, 1.6], hall: [1.6, 6.6, -2.2], roundhouse: [0, 5.2, 0], smithy: [1.2, 6.5, -1.65], tallhouse: [1.05, 12.3, -0.9], guildhall: [2.2, 9.7, -2.6], farmhouse: [1.4, 4.9, -1.9], bakery: [1.0, 5.7, -2.0], tavern: [-1.9, 9.7, -2.7] };
 /** Footprints in kit metres [width, depth, wall height, roof height] for far stand-ins. */
 const BLOCKS = {
   cottage: [4, 4, 3.1, 3.7, 0],
@@ -28,9 +28,14 @@ const BLOCKS = {
   hall: [6, 8, 3.1, 4.9, 1],
   tallhouse: [4, 4, 9.3, 3.7, 0],
   guildhall: [6, 8, 6.2, 4.9, 1],
+  farmhouse: [4.6, 7.4, 2.9, 2.6, 0],
+  barn: [5.8, 8.6, 3.6, 3.8, 0],
+  tavern: [6, 7, 5.4, 3, 1],
+  stable: [4, 7.6, 2.2, 1.6, 0],
+  bakery: [4.2, 4.6, 2.8, 1.9, 1],
 };
 /** Small things not worth drawing from far away. */
-const NEAR_ONLY = new Set(['rack', 'well', 'pen', 'tent']);
+const NEAR_ONLY = new Set(['rack', 'well', 'pen', 'tent', 'graveyard', 'fountain', 'fishery', 'lumbercamp']);
 /** Metres of wall a piece covers along the ring. */
 const RUN = 2.9;
 const NEAR = 150;
@@ -376,8 +381,65 @@ export class SettlementView {
     for (const p of kit.clipped) jobs.push([p, b, y, KIT_SCALE, ruin, clip, extra.matrix]);
   }
 
+  /** A wall along its line: runs of palisade or stone between towers, open where cliffs or water guard it, with gates where the streets pass. */
+  lineJobs(jobs, b, ruin, cam) {
+    const stone = b.type === 'walls';
+    const run = this.kit[stone ? 'wallRun' : 'palisadeRun'];
+    const gate = this.kit[stone ? 'gatehouse' : 'palisadeGate'];
+    const tower = stone ? this.kit.wallTower : null;
+    if (!run || !gate) return;
+    const world = this.world;
+    const pts = b.line;
+    const N = pts.length;
+    const unit = RUN * KIT_SCALE;
+    const gates = b.gates ?? [];
+    const gateHalf = stone ? 2.4 : 1.5;
+    const place = (kit, x, z, tx, tz, scaleX = 1) => {
+      if (!world.inBounds(Math.round(x), Math.round(z)) || world.height[Math.round(z) * world.width + Math.round(x)] <= 0.05) return;
+      if ((x - cam.x) ** 2 + (z - cam.z) ** 2 > FAR * FAR) return;
+      const y = this.groundUnder(x, z, 0.4) - 0.05;
+      // The model runs along x with its outside to +z: x against the way the line goes, z outward.
+      const m = new THREE.Matrix4().makeBasis(_v.set(-tx, 0, -tz), _up, new THREE.Vector3(tz, 0, -tx));
+      m.scale(_s.set(KIT_SCALE * scaleX, KIT_SCALE, KIT_SCALE));
+      m.setPosition(x, y, z);
+      this.modelJobs(jobs, kit, { x, z, built: b.built }, y, ruin, { matrix: m });
+    };
+    const towerAt = new Set();
+    for (let k = 0; k < N; k++) {
+      const [ax, az] = pts[k];
+      const [bx, bz] = pts[(k + 1) % N];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (b.skip?.[k] || L < 0.01) continue;
+      const tx = (bx - ax) / L;
+      const tz = (bz - az) / L;
+      const n = Math.max(1, Math.round(L / unit));
+      for (let j = 0; j < n; j++) {
+        const t = (j + 0.5) / n;
+        const x = ax + (bx - ax) * t;
+        const z = az + (bz - az) * t;
+        if (gates.some((g) => Math.hypot(g.x - x, g.z - z) < gateHalf)) continue;
+        place(run, x, z, tx, tz, L / n / unit * 1.04);
+      }
+      // Towers at every few corners, and where the wall ends against a cliff or water.
+      const end = b.skip?.[(k + 1) % N] || b.skip?.[(k + N - 1) % N];
+      if (tower && (k % 4 === 0 || end) && !gates.some((g) => Math.hypot(g.x - ax, g.z - az) < gateHalf + 1.2)) towerAt.add(k);
+      if (!tower && end) towerAt.add(k);
+    }
+    for (const k of towerAt) {
+      const [x, z] = pts[k];
+      if (tower) place(tower, x, z, 1, 0);
+    }
+    for (const g of gates) {
+      const [ax, az] = pts[g.k];
+      const [bx, bz] = pts[(g.k + 1) % N];
+      const L = Math.hypot(bx - ax, bz - az) || 1;
+      place(gate, g.x, g.z, (bx - ax) / L, (bz - az) / L);
+    }
+  }
+
   /** A wall around a settlement: runs of palisade or stone, gates, and towers. */
   ringJobs(jobs, b, ruin, cam) {
+    if (b.line) return this.lineJobs(jobs, b, ruin, cam);
     const stone = b.type === 'walls';
     const run = this.kit[stone ? 'wallRun' : 'palisadeRun'];
     const gate = this.kit[stone ? 'gatehouse' : 'palisadeGate'];
@@ -448,13 +510,13 @@ export class SettlementView {
         const d2 = (b.x - cam.x) ** 2 + (b.z - cam.z) ** 2;
         if (d2 > FAR * FAR) continue;
         const near = d2 < NEAR * NEAR;
-        const y = this.groundUnder(b.x, b.z, def.radius * 0.75) - 0.04;
+        const y = this.groundUnder(b.x, b.z, radiusOf(b) * 0.75) - 0.04;
         if (b.type === 'campfire') {
           jobs.push([this.hearths, b, y, 1]);
           if (!ruin && d2 < NEAR * NEAR * 2) hearthFires.push({ x: b.x, y: y + 0.05, z: b.z, size: 1 });
           continue;
         }
-        const kit = this.kit[b.type];
+        const kit = this.kit[b.type === 'castle' ? `castle${b.level ?? 1}` : b.type];
         if (b.type === 'tent' && !kit) {
           if (b.built >= 1 || b.built > 0.3) jobs.push([this.tents, b, y, Math.min(1, 0.4 + b.built * 0.6)]);
           if (b.built < 1) jobs.push([this.lumber, { ...b, x: b.x + 0.55, rot: b.rot + 1 }, y, 1]);
@@ -478,7 +540,7 @@ export class SettlementView {
           }
           if (b.type === 'mill' && this.kit.millSails) this.mills.push({ x: b.x, y, z: b.z, rot: b.rot, seed: hash2(Math.round(b.x), Math.round(b.z), 3) });
         } else if (!ruin && b.built < 1 && near) {
-          const r = def.radius + 0.45;
+          const r = radiusOf(b) + 0.45;
           jobs.push([this.lumber, { x: b.x + Math.cos(b.rot + 2.2) * r, z: b.z + Math.sin(b.rot + 2.2) * r, rot: b.rot }, y, 1]);
         }
       }

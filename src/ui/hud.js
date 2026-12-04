@@ -186,6 +186,10 @@ export class Hud {
       if (s.fields.length) rows.push(['Fields', String(s.fields.length)]);
       if (s.faith) rows.push(['Faith', s.faith >= 6 ? 'Devout' : s.faith >= 3 ? 'Strong' : 'Some']);
       if (s.traded) rows.push(['Trade', `${s.traded} goods last month`]);
+      const liege = s.liege ? settlementById(w, s.liege) : null;
+      if (liege) rows.push(['Sworn to', `${liege.name}${s.paid ? `, paying ${s.paid} a month` : ''}`]);
+      if (s.vassals) rows.push(['Rules', `${s.vassals} settlements, ${s.realmPop ?? s.pop} people in all`]);
+      if (b.type === 'castle') rows.push(['Castle', `${['', 'A small', 'A strong', 'A great', 'A mighty', 'A royal'][b.level ?? 1]} castle${b.upgrade ? `, being enlarged (${Math.round(b.upgrade.built * 100)}%)` : ''}`]);
       if (s.wants && BUILDINGS[s.wants]) rows.push(['Saving for', BUILDINGS[s.wants].name.toLowerCase()]);
       const next = growthNeeds(s);
       if (next) rows.push([`To become a ${TIERS[next.tier].name.toLowerCase()}`, next.missing.length ? `needs ${next.missing.join(', ')}` : 'ready']);

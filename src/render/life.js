@@ -374,7 +374,7 @@ export class CreatureView {
     const step = Math.min(dt, 0.1);
 
     for (const c of this.world.creatures) {
-      if (camPos && (c.x - camPos.x) ** 2 + (c.z - camPos.z) ** 2 > far2) {
+      if (c.inside || (camPos && (c.x - camPos.x) ** 2 + (c.z - camPos.z) ** 2 > far2)) {
         seen.add(c.id);
         continue;
       }

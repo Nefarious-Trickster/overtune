@@ -1,5 +1,6 @@
 // Buildings made in code: everything from hide tents and thatched roundhouses
-// to palisades, stone walls, windmills, a keep and a great temple. Each model
+// to farmsteads, barns, taverns, quarries, palisades, stone walls, windmills,
+// a great temple, and castles in five sizes. Each model
 // is built in metres with its door facing +z, from a few photo-textured
 // materials (assets/structures.json), and comes back in the same shape as the
 // kit houses: { parts: [{ geometry, material, clipped }], height }.
@@ -27,6 +28,9 @@ const LOOKS = {
   iron: { roughness: 0.45, metalness: 0.6, color: '#ffffff', plain: '#3a3836' },
   ember: { roughness: 1, color: '#ffffff', plain: '#2a1408', emissive: '#ff7a2a', glow: 2.2 },
   cloth: { roughness: 0.8, color: '#ffffff', plain: '#e8e0d0' },
+  leaf: { roughness: 0.95, color: '#ffffff', plain: '#3c5230' },
+  water: { roughness: 0.12, metalness: 0.1, color: '#ffffff', plain: '#4d6e7c' },
+  hay: { roughness: 1, color: '#ffffff', tex: 'thatch', mult: [1.15, 1.05, 0.8] },
 };
 
 let pending = null;
@@ -670,6 +674,297 @@ function gatehouse(m) {
   m.box('iron', 2.9, 1.6, 0.12, [0, 2.6, 1.55]);
 }
 
+function farmhouse(m) {
+  // A long timber-framed farmhouse under thatch, with the byre at one end and a yard in front.
+  const w = 4.6;
+  const d = 7.4;
+  const h = 2.5;
+  m.box('rubble', w + 0.2, 0.4, d + 0.2, [0, 0, 0], { tint: '#d0c8c0' });
+  m.box('daub', w, h, d, [0, 0.4, 0]);
+  for (const x of [-w / 2, w / 2]) for (let k = 0; k <= 4; k++) m.box('bark', 0.18, h, 0.18, [x, 0.4, -d / 2 + (k * d) / 4]);
+  for (const x of [-w / 2, w / 2]) m.box('bark', 0.16, 0.16, d, [x, 0.4 + h * 0.55, 0]);
+  m.gable('thatch', w, d, 2.6, [0, h + 0.4, 0], { over: 0.55, thick: 0.3, ends: 'daub' });
+  m.box('stone', 0.9, 4.4, 0.9, [w / 2 - 0.9, 0.4, -d / 2 + 1.8], { tint: '#c8c0b8' });
+  m.box('dark', 0.95, 1.75, 0.06, [-0.8, 0.4, d / 2 + 0.01]);
+  m.box('dark', 1.6, 1.9, 0.06, [0, 0.4, -d / 2 - 0.01]);
+  for (const x of [0.6, 1.6]) m.box('dark', 0.55, 0.6, 0.06, [x, 1.5, d / 2 + 0.01]);
+  // A lean-to on the side, a cart, a haystack and a fenced yard.
+  m.box('planks', 1.6, 1.8, 3, [w / 2 + 0.8, 0, 0.8]);
+  m.gable('thatch', 1.8, 3.1, 0.5, [w / 2 + 0.8, 1.8, 0.8], { over: 0.2, thick: 0.15, ry: Math.PI / 2 });
+  m.add('hay', new THREE.SphereGeometry(1.1, 12, 8, 0, TAU, 0, Math.PI / 2), { at: [-w / 2 - 1.6, 0, -1.6], uv: 'wrap', wrap: [6, 2], scale: [1, 1.5, 1] });
+  m.box('planks', 1.1, 0.4, 1.8, [-w / 2 - 1.3, 0.5, 1.8], { rot: [0, 0.3, 0] });
+  for (const z of [1.2, 2.4]) m.cyl('planks', 0.42, 0.42, 0.1, [-w / 2 - 0.75 + (z - 1.8) * 0.3, 0.42, 1.8 + (z - 1.8)], { seg: 10, rot: [0, 0, Math.PI / 2] });
+  for (let k = 0; k < 9; k++) {
+    const x = -3 + k * 0.75;
+    m.cyl('bark', 0.05, 0.06, 1.0, [x, 0, d / 2 + 2.2], { seg: 5 });
+  }
+  for (const y of [0.4, 0.8]) m.box('planks', 6.1, 0.07, 0.05, [0, y, d / 2 + 2.2], { tint: '#c8b8a0' });
+}
+
+function barn(m) {
+  // A great timber barn: weatherboarded walls, a tall thatched roof and wide doors.
+  const w = 5.8;
+  const d = 8.6;
+  const h = 3.2;
+  m.box('rubble', w + 0.2, 0.45, d + 0.2, [0, 0, 0], { tint: '#c8c0b8' });
+  m.box('planks', w, h, d, [0, 0.45, 0], { tint: '#9a8470' });
+  for (const x of [-w / 2, w / 2]) for (let k = 0; k <= 4; k++) m.box('bark', 0.22, h, 0.22, [x, 0.45, -d / 2 + (k * d) / 4]);
+  m.gable('thatch', w, d, 3.8, [0, h + 0.45, 0], { over: 0.6, thick: 0.32, ends: 'planks' });
+  // Big double doors, standing open, the dark inside, and hay spilling out.
+  m.box('dark', 2.6, 2.8, 0.06, [0, 0.45, d / 2 + 0.01]);
+  for (const s of [-1, 1]) m.box('planks', 1.3, 2.8, 0.12, [s * 1.95, 0.45, d / 2 + 0.6], { rot: [0, s * 1.1, 0], tint: '#8a7462' });
+  m.add('hay', new THREE.SphereGeometry(0.9, 10, 6, 0, TAU, 0, Math.PI / 2), { at: [0.3, 0.45, d / 2 - 0.2], uv: 'wrap', wrap: [5, 1.5], scale: [1.3, 0.8, 1] });
+  m.box('dark', 1.1, 1.0, 0.06, [0, h + 1.3, d / 2 + 0.01]);
+  m.add('hay', new THREE.SphereGeometry(1.3, 12, 8, 0, TAU, 0, Math.PI / 2), { at: [w / 2 + 1.8, 0, -1.5], uv: 'wrap', wrap: [7, 2], scale: [1, 1.6, 1] });
+  m.cyl('bark', 0.08, 0.08, 4.2, [w / 2 + 1.8, 0, -1.5], { seg: 6 });
+}
+
+function bakery(m) {
+  // A stone bake-house with a domed oven built out the back and a tall chimney.
+  const w = 4.2;
+  const d = 4.6;
+  const h = 2.8;
+  m.box('stone', w, h, d, [0, 0, 0]);
+  m.gable('slate', w, d, 1.9, [0, h, 0], { over: 0.4, ends: 'stone' });
+  m.add('rubble', new THREE.SphereGeometry(1.5, 14, 8, 0, TAU, 0, Math.PI / 2), { at: [0, 0, -d / 2 - 0.9], uv: 'wrap', wrap: [8, 2.5], scale: [1, 0.9, 1], tint: '#d8c8b8' });
+  m.box('stone', 0.8, 5.6, 0.8, [1.0, 0, -d / 2 + 0.3], { tint: '#c8c0b8' });
+  m.box('dark', 1.0, 1.9, 0.06, [-0.6, 0, d / 2 + 0.01]);
+  m.box('dark', 1.2, 0.8, 0.06, [0.9, 1.0, d / 2 + 0.01]);
+  // A counter under the window with loaves, and a log pile for the oven.
+  m.box('planks', 1.5, 0.12, 0.6, [0.9, 0.9, d / 2 + 0.3]);
+  for (let k = 0; k < 4; k++) m.add('hay', new THREE.SphereGeometry(0.14, 8, 5), { at: [0.4 + k * 0.33, 1.05, d / 2 + 0.3], scale: [1.4, 0.8, 1], tint: '#c08040' });
+  for (let k = 0; k < 8; k++) m.cyl('bark', 0.1, 0.1, 1.2, [w / 2 + 0.35 + (k % 2) * 0.2, 0.1 + Math.floor(k / 2) * 0.19, -0.6], { seg: 6, rot: [Math.PI / 2, 0, 0] });
+  m.box('cloth', 0.7, 0.5, 0.04, [-1.6, 2.1, d / 2 + 0.6], { tint: '#c89040' });
+  m.box('iron', 0.05, 0.05, 0.7, [-1.6, 2.4, d / 2 + 0.3]);
+}
+
+function tavern(m) {
+  // A two-storey inn: stone below, jettied timber and daub above, a sign and barrels at the door.
+  const w = 5.6;
+  const d = 6.6;
+  m.box('stone', w, 2.8, d, [0, 0, 0]);
+  m.box('daub', w + 0.6, 2.6, d + 0.4, [0, 2.8, 0]);
+  for (const x of [-(w + 0.6) / 2, (w + 0.6) / 2]) for (let k = 0; k <= 4; k++) m.box('bark', 0.18, 2.6, 0.18, [x, 2.8, -(d + 0.4) / 2 + (k * (d + 0.4)) / 4]);
+  for (let k = 0; k <= 4; k++) m.box('bark', 0.18, 2.6, 0.18, [-(w + 0.6) / 2 + (k * (w + 0.6)) / 4, 2.8, (d + 0.4) / 2]);
+  m.box('bark', w + 0.7, 0.22, d + 0.5, [0, 2.75, 0]);
+  m.gable('slate', w + 0.6, d + 0.4, 3.0, [0, 5.4, 0], { over: 0.45, ends: 'daub' });
+  m.box('stone', 1.0, 9.6, 1.0, [-w / 2 + 0.9, 0, -d / 2 + 0.6], { tint: '#c8c0b8' });
+  m.box('dark', 1.3, 2.1, 0.06, [0, 0, d / 2 + 0.01]);
+  for (const x of [-1.8, 1.8]) m.box('dark', 0.9, 0.9, 0.06, [x, 1.0, d / 2 + 0.01]);
+  for (const x of [-2, 0, 2]) m.box('dark', 0.8, 1.0, 0.06, [x, 3.6, d / 2 + 0.21]);
+  // The sign on its bracket, and barrels.
+  m.box('iron', 0.06, 0.06, 1.3, [w / 2 - 0.5, 3.4, d / 2 + 0.85]);
+  m.box('planks', 0.08, 0.8, 0.9, [w / 2 - 0.5, 2.5, d / 2 + 1.1], { tint: '#d0a060' });
+  for (const [x, z] of [[-2.2, 0.8], [-1.6, 1.1], [2.4, 0.9]]) m.cyl('planks', 0.38, 0.34, 0.9, [x, 0, d / 2 + z], { seg: 10 });
+  m.box('planks', 2.2, 0.1, 0.5, [-0.6, 0.45, d / 2 + 1.6]);
+}
+
+function lumbercamp(m) {
+  // An open shed over the saw pit, log piles, a chopping block and a sledge.
+  for (const [x, z] of [[-2, -1.4], [2, -1.4], [-2, 1.4], [2, 1.4]]) m.cyl('bark', 0.12, 0.14, 2.6, [x, 0, z], { seg: 6 });
+  m.gable('planks', 3.2, 4.4, 0.9, [0, 2.6, 0], { over: 0.35, thick: 0.12, ry: Math.PI / 2, tint: '#a08c78' });
+  m.box('planks', 3.2, 0.5, 0.25, [0, 0.9, 0], { tint: '#b09878' });
+  m.cyl('bark', 0.3, 0.3, 3.4, [0, 1.25, 0], { seg: 8, rot: [0, 0, Math.PI / 2] });
+  for (let row = 0; row < 3; row++) {
+    for (let k = 0; k < 4 - row; k++) m.cyl('bark', 0.26, 0.26, 3.6, [-1.8 + (k + row / 2) * 0.52, 0.26 + row * 0.44, -2.8], { seg: 8, rot: [0, 0, Math.PI / 2] });
+  }
+  for (let k = 0; k < 10; k++) m.cyl('bark', 0.12, 0.12, 0.7, [1.6 + (k % 3) * 0.25, 0.12 + Math.floor(k / 3) * 0.22, 2.3], { seg: 6, rot: [Math.PI / 2, 0, 0] });
+  m.cyl('bark', 0.35, 0.38, 0.6, [-1.8, 0, 2.2], { seg: 9 });
+  m.box('iron', 0.08, 0.5, 0.25, [-1.8, 0.7, 2.2], { rot: [0, 0.4, 0.4] });
+  m.box('planks', 1.0, 0.15, 2.0, [-2.6, 0.15, 0.4], { rot: [0, 0.2, 0] });
+}
+
+function quarry(m) {
+  // A cut rock face, blocks squared and stacked, and a timber crane to lift them.
+  const r = seeded(21);
+  for (let k = 0; k < 5; k++) m.add('rock', rockGeometry(2.4 + r() * 1.2, 2.6 + r() * 2.2, 1.6, r), { at: [-3 + k * 1.5, -0.3, -2.8 - r() * 0.6], rot: [0, (r() - 0.5) * 0.3, 0] });
+  for (let row = 0; row < 3; row++) {
+    for (let k = 0; k < 3 - row; k++) m.box('stone', 0.9, 0.6, 0.9, [-2 + (k + row / 2) * 0.95, row * 0.6, 1.4], { rot: [0, (r() - 0.5) * 0.15, 0], tint: '#e0dcd4' });
+  }
+  // Crane: an A-frame mast with a boom, a rope and a block hanging.
+  for (const s of [-1, 1]) m.cyl('bark', 0.12, 0.14, 5.4, [1.6 + s * 0.8, 0, 0], { seg: 6, rot: [0, 0, s * 0.15] });
+  m.cyl('bark', 0.1, 0.1, 4.2, [1.6, 5.0, 0], { seg: 6, rot: [0.0, 0, -1.05] });
+  m.cyl('dark', 0.02, 0.02, 2.4, [-0.05, 3.0, 0], { seg: 4 });
+  m.box('stone', 0.8, 0.55, 0.8, [-0.05, 2.45, 0], { tint: '#e0dcd4' });
+  m.cyl('planks', 0.7, 0.7, 0.35, [2.6, 0.3, 0.9], { seg: 12, rot: [0, 0, Math.PI / 2] });
+  m.box('planks', 1.2, 0.5, 1.8, [3.2, 0.3, -0.6]);
+}
+
+function fishery(m) {
+  // A fisher's hut, nets drying on poles, and a jetty out over the water with a boat.
+  const w = 3.0;
+  const d = 3.2;
+  m.box('planks', w, 2.1, d, [0, 0, -1.2], { tint: '#a89480' });
+  m.gable('thatch', w, d, 1.5, [0, 2.1, -1.2], { over: 0.35, thick: 0.2 });
+  m.box('dark', 0.8, 1.6, 0.06, [0, 0, -1.2 + d / 2 + 0.01]);
+  for (const x of [-2.4, -2.4 + 1.6]) m.cyl('bark', 0.05, 0.06, 2.0, [x, 0, -0.6], { seg: 5 });
+  const net = new THREE.PlaneGeometry(1.5, 1.4, 6, 6);
+  net.translate(0, 1.1, 0);
+  m.add('dark', net, { at: [-1.6, 0, -0.6], tint: '#605040' });
+  // Jetty: planks on piles, out along +z.
+  for (let k = 0; k < 4; k++) for (const x of [-0.6, 0.6]) m.cyl('bark', 0.1, 0.1, 2.6, [x, -1.6, 1.2 + k * 1.4], { seg: 6 });
+  m.box('planks', 1.6, 0.14, 5.6, [0, 0.4, 3.3], { tint: '#b8a490' });
+  m.add('planks', new THREE.CylinderGeometry(0.6, 0.6, 3.0, 10, 1, true, Math.PI / 2, Math.PI), { at: [1.6, 0.25, 4.6], rot: [Math.PI / 2, 0, 0], scale: [1, 1, 0.5], tint: '#8a6a50' });
+  for (let k = 0; k < 3; k++) m.box('planks', 0.4, 0.25, 0.3, [-0.5 + k * 0.3, 0.55, 1.6], { tint: '#c0a888' });
+}
+
+function stable(m) {
+  // A long low stable with open stalls, hay racks, a cart and a paddock.
+  const w = 3.6;
+  const d = 7.6;
+  m.box('planks', w, 2.2, 0.15, [0, 0, -w / 2], { rot: [0, Math.PI / 2, 0], scale: [d / w, 1, 1], tint: '#9a8470' });
+  m.box('planks', 0.15, 2.2, d, [-w / 2, 0, 0], { tint: '#9a8470' });
+  m.box('planks', 0.15, 2.2, d, [w / 2, 0, 0], { tint: '#9a8470' });
+  m.box('planks', w, 2.2, 0.15, [0, 0, -d / 2], { tint: '#9a8470' });
+  for (let k = 1; k < 4; k++) m.box('planks', w - 0.3, 1.4, 0.1, [0, 0, -d / 2 + (k * d) / 4], { tint: '#b09a84' });
+  for (let k = 0; k <= 4; k++) m.cyl('bark', 0.1, 0.1, 2.3, [w / 2, 0, -d / 2 + (k * d) / 4], { seg: 6 });
+  m.gable('thatch', w + 1.2, d, 1.6, [-0.6, 2.2, 0], { over: 0.4, thick: 0.22, ry: 0 });
+  m.add('hay', new THREE.SphereGeometry(0.55, 8, 5, 0, TAU, 0, Math.PI / 2), { at: [-1, 0, -2], uv: 'wrap', wrap: [3, 1], scale: [1.2, 0.6, 1] });
+  // Paddock fence in front.
+  for (let k = 0; k < 7; k++) m.cyl('bark', 0.05, 0.06, 1.1, [w / 2 + 3.4, 0, -3 + k], { seg: 5 });
+  for (let k = 0; k < 5; k++) m.cyl('bark', 0.05, 0.06, 1.1, [w / 2 + 0.2 + k * 0.8, 0, -3.2], { seg: 5 });
+  for (const y of [0.45, 0.9]) {
+    m.box('planks', 0.05, 0.07, 6.2, [w / 2 + 3.4, y, 0], { tint: '#c8b8a0' });
+    m.box('planks', 3.3, 0.07, 0.05, [w / 2 + 1.75, y, -3.2], { tint: '#c8b8a0' });
+  }
+  m.box('planks', 1.2, 0.45, 2.0, [w / 2 + 1.5, 0.45, 2.6]);
+  for (const z of [2.0, 3.2]) m.cyl('planks', 0.45, 0.45, 0.1, [w / 2 + 2.15, 0.45, z], { seg: 10, rot: [0, 0, Math.PI / 2] });
+}
+
+function graveyard(m) {
+  // A churchyard: a low stone wall, a lych-gate, rows of headstones and a yew.
+  const s = 9.4;
+  const r = seeded(33);
+  for (const ry of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const c = Math.cos(ry);
+    const n = Math.sin(ry);
+    if (ry === 0) {
+      for (const sx of [-1, 1]) m.box('rubble', s / 2 - 1.0, 0.9, 0.45, [sx * (s / 4 + 0.5), 0, s / 2], { tint: '#d0c8c0' });
+      continue;
+    }
+    m.box('rubble', s, 0.9, 0.45, [n * (s / 2), 0, c * (s / 2)], { rot: [0, ry, 0], tint: '#d0c8c0' });
+  }
+  for (const x of [-0.9, 0.9]) m.box('bark', 0.18, 2.4, 0.18, [x, 0, s / 2]);
+  m.gable('slate', 2.2, 1.0, 0.8, [0, 2.4, s / 2], { over: 0.15, ry: Math.PI / 2 });
+  for (let row = 0; row < 4; row++) {
+    for (let k = 0; k < 5; k++) {
+      if (r() < 0.2) continue;
+      const x = -3.2 + k * 1.6 + (r() - 0.5) * 0.3;
+      const z = -3.2 + row * 1.8;
+      m.box('stone', 0.6, 0.8 + r() * 0.4, 0.14, [x, 0, z], { rot: [(r() - 0.5) * 0.15, (r() - 0.5) * 0.2, (r() - 0.5) * 0.12], tint: '#c8c4bc' });
+    }
+  }
+  m.cyl('bark', 0.3, 0.4, 2.2, [3.2, 0, -3.4], { seg: 8 });
+  m.add('leaf', new THREE.SphereGeometry(2.0, 10, 8), { at: [3.2, 3.4, -3.4], scale: [1, 1.15, 1] });
+}
+
+function fountain(m) {
+  // An octagonal stone basin, water, and a column with a bowl that spills.
+  m.cyl('stone', 2.4, 2.5, 0.75, [0, 0, 0], { seg: 8, open: true });
+  m.cyl('stone', 2.15, 2.15, 0.75, [0, 0, 0], { seg: 8, open: true, tint: '#c8c4bc' });
+  m.cyl('stone', 2.55, 2.55, 0.14, [0, 0.75, 0], { seg: 8, open: true });
+  m.cyl('water', 2.15, 2.15, 0.05, [0, 0.55, 0], { seg: 8 });
+  m.cyl('stone', 0.32, 0.4, 2.4, [0, 0, 0], { seg: 10 });
+  m.cyl('stone', 0.95, 0.35, 0.4, [0, 2.0, 0], { seg: 12 });
+  m.cyl('water', 0.85, 0.85, 0.04, [0, 2.35, 0], { seg: 12 });
+  m.cyl('stone', 0.15, 0.2, 0.8, [0, 2.35, 0], { seg: 8 });
+  m.cyl('water', 0.9, 0.6, 1.6, [0, 0.6, 0], { seg: 12, open: true });
+}
+
+/**
+ * A castle of a given level (1 to 5): a curtain wall with corner towers and a
+ * gatehouse round a keep. Each level is wider, its walls higher, with more
+ * towers, and at the top a great hall, a chapel and a second, taller keep.
+ */
+function castle(level) {
+  return (m) => {
+    const R = (2.6 + level * 0.9) * 2.9;
+    const half = R * 0.8;
+    const wallH = 5.5 + level * 0.9;
+    const t = 1.6 + level * 0.15;
+    const towerR = 1.6 + level * 0.3;
+    const towerH = wallH + 3 + level * 0.4;
+    // Curtain walls with a walk and battlements; the front has a gap for the gatehouse.
+    for (const ry of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const c = Math.cos(ry);
+      const n = Math.sin(ry);
+      const front = ry === 0;
+      const pieces = front ? [[-half / 2 - 1.8, half - 3.6], [half / 2 + 1.8, half - 3.6]] : [[0, half * 2]];
+      for (const [off, len] of pieces) {
+        const at = [n * half + c * off, -2, c * half - n * off];
+        m.box('stone', len, wallH + 2, t, at, { rot: [0, ry, 0] });
+        m.crenels('stone', len, 0.5, [at[0] + n * (t / 2 - 0.25), wallH, at[2] + c * (t / 2 - 0.25)], { ry });
+      }
+    }
+    // Towers at the corners and, from level 3, along the sides.
+    const towers = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+    if (level >= 3) towers.push([0, -1], [-1, 0], [1, 0]);
+    for (const [x, z] of towers) {
+      const tx = x * half;
+      const tz = z * half;
+      m.cyl('stone', towerR, towerR + 0.2, towerH + 2, [tx, -2, tz], { seg: 16 });
+      m.cyl('stone', towerR + 0.25, towerR + 0.25, 0.4, [tx, towerH, tz], { seg: 16 });
+      if (level >= 2) m.cone('slate', towerR + 0.45, 3 + level * 0.4, [tx, towerH + 0.4, tz], { seg: 16, thick: 0.12 });
+      else m.ring('stone', towerR + 0.05, [tx, towerH + 0.4, tz], { n: 10, t: 0.45 });
+      for (let k = 0; k < 2; k++) m.box('dark', 0.25, 0.9, 0.1, [tx + Math.sin(k * 2.4 + x) * (towerR + 0.11), wallH * 0.5 + k * 2, tz + Math.cos(k * 2.4 + z) * (towerR + 0.11)], { rot: [0, k * 2.4 + x, 0] });
+    }
+    // Gatehouse with its two drum towers and a portcullis.
+    const gz = half;
+    for (const x of [-2.6, 2.6]) {
+      m.cyl('stone', 1.9 + level * 0.1, 2.1 + level * 0.1, towerH + 3, [x, -2, gz + 0.6], { seg: 14 });
+      m.ring('stone', 1.95 + level * 0.1, [x, towerH + 1, gz + 0.6], { n: 10, t: 0.45 });
+    }
+    m.box('stone', 3.6, 3.4, t + 1.6, [0, wallH - 2.4, gz + 0.3]);
+    m.crenels('stone', 3.6, 0.5, [0, wallH + 1, gz + 0.3 + (t + 1.6) / 2 - 0.25]);
+    m.box('dark', 2.4, wallH - 2.4, t + 1.7, [0, 0, gz + 0.3]);
+    m.box('iron', 2.3, 1.4, 0.12, [0, wallH - 3.8, gz + 0.3 + (t + 1.7) / 2]);
+    // The keep, set toward the back, larger with each level.
+    const ks = 6.6 + level * 0.9;
+    const kh = 10 + level * 1.6;
+    const kz = -half * 0.35;
+    m.box('stone', ks, kh, ks, [0, -1, kz]);
+    m.box('stone', ks + 0.6, 0.5, ks + 0.6, [0, kh - 1, kz]);
+    for (const ry of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const c = Math.cos(ry);
+      const n = Math.sin(ry);
+      m.crenels('stone', ks - 2, 0.5, [n * (ks / 2 + 0.05), kh - 0.5, kz + c * (ks / 2 + 0.05)], { ry });
+      for (let k = 0; k < 2; k++) m.box('dark', 0.5, 1.2, 0.1, [n * (ks / 2 + 0.01) + c * (k - 0.5) * 2.4, 4 + k * 3, kz + c * (ks / 2 + 0.01) - n * (k - 0.5) * 2.4], { rot: [0, ry, 0] });
+    }
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      m.cyl('stone', 1.2 + level * 0.1, 1.3 + level * 0.1, kh + 2.4, [(x * ks) / 2, -1, kz + (z * ks) / 2], { seg: 12 });
+      m.cone('slate', 1.6 + level * 0.1, 3.2, [(x * ks) / 2, kh + 1.4, kz + (z * ks) / 2], { seg: 12, thick: 0.12 });
+    }
+    m.cyl('bark', 0.08, 0.08, 4.5, [0, kh - 0.5, kz], { seg: 6 });
+    m.box('cloth', 1.8, 1.1, 0.03, [0.95, kh + 2.7, kz], { tint: '#8a2a2a' });
+    m.box('dark', 1.5, 2.6, 0.1, [0, 0, kz + ks / 2 + 0.02]);
+    // A courtyard well, and stores against the wall.
+    m.cyl('rubble', 0.7, 0.75, 0.8, [half * 0.5, 0, half * 0.35], { seg: 12, open: true });
+    m.box('planks', 4, 2.4, 2.4, [-half * 0.55, 0, half * 0.62]);
+    m.gable('slate', 2.4, 4, 1.2, [-half * 0.55, 2.4, half * 0.62], { ry: Math.PI / 2, over: 0.2 });
+    if (level >= 2) {
+      // A great hall along one side.
+      const hl = 6 + level * 1.4;
+      m.box('stone', 5, 4.6, hl, [half * 0.55, 0, -half * 0.15]);
+      m.gable('slate', 5, hl, 2.8, [half * 0.55, 4.6, -half * 0.15], { over: 0.35, ends: 'stone' });
+      for (let k = 0; k < 3; k++) m.box('dark', 0.1, 1.8, 0.6, [half * 0.55 - 2.51, 1.6, -half * 0.15 - hl / 3 + k * (hl / 3)]);
+    }
+    if (level >= 4) {
+      // A chapel and stables in the outer ward.
+      m.box('stone', 3.4, 4, 6, [-half * 0.55, 0, -half * 0.2]);
+      m.gable('slate', 3.4, 6, 2.4, [-half * 0.55, 4, -half * 0.2], { over: 0.3, ends: 'stone' });
+      m.box('stone', 1.2, 2, 1.2, [-half * 0.55, 6, -half * 0.2 + 2.4]);
+    }
+    if (level >= 5) {
+      // A second, taller tower beside the keep: the king's donjon.
+      m.cyl('stone', 2.8, 3.1, kh + 9, [ks / 2 + 2.2, -1, kz - 1], { seg: 18 });
+      m.ring('stone', 2.9, [ks / 2 + 2.2, kh + 8, kz - 1], { n: 14, t: 0.5 });
+      m.cone('slate', 3.3, 6, [ks / 2 + 2.2, kh + 8.4, kz - 1], { seg: 18, thick: 0.15 });
+      m.cyl('bark', 0.08, 0.08, 4, [ks / 2 + 2.2, kh + 14, kz - 1], { seg: 6 });
+      m.box('cloth', 1.8, 1.1, 0.03, [ks / 2 + 3.15, kh + 16.8, kz - 1], { tint: '#c8a030' });
+    }
+  };
+}
+
 /** Every model made in code, by building type (and a few parts used by the walls). */
 export function buildStructures(textures, clipPatch) {
   const mats = makeMaterials(textures, clipPatch);
@@ -698,6 +993,21 @@ export function buildStructures(textures, clipPatch) {
     wallRun: make(wallRun),
     wallTower: make(wallTower),
     gatehouse: make(gatehouse),
+    farmhouse: make(farmhouse),
+    barn: make(barn),
+    bakery: make(bakery),
+    tavern: make(tavern),
+    lumbercamp: make(lumbercamp),
+    quarry: make(quarry),
+    fishery: make(fishery),
+    stable: make(stable),
+    graveyard: make(graveyard),
+    fountain: make(fountain),
+    castle1: make(castle(1)),
+    castle2: make(castle(2)),
+    castle3: make(castle(3)),
+    castle4: make(castle(4)),
+    castle5: make(castle(5)),
   };
 }
 

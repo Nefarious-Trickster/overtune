@@ -1,16 +1,25 @@
-// Peoples and their homes, from a campfire to a walled city. Wanderers who
-// meet make camp together; a camp's people forage, fish, hunt, cut wood and
-// quarry stone, carry it home and build. As they grow, and once they have
-// built what each stage needs, a settlement rises through five stages:
+// Peoples and their homes, from a campfire to a kingdom. Wanderers who meet
+// make camp together; a camp's people forage, fish, hunt, cut wood and quarry
+// stone, carry it home and build. As they grow, and once they have built what
+// each stage needs, a settlement rises through six stages:
 //
 //   Tribal age         camp     hide tents around a hearth, a drying rack
-//                      hamlet   thatched roundhouses, a raised granary, a pen, standing stones
-//   Early kingdom age  village  timber cottages and longhouses, a chief's hall, a well, a smithy, a palisade
-//                      town     stone houses, a market, a windmill, a chapel
-//   Medieval age       city     stone walls and towers, a keep, a great temple, a guildhall
+//                      hamlet   thatched roundhouses round a green, a granary, pens,
+//                               standing stones, a woodcutters' camp, a fishing hut
+//   Early kingdom age  village  streets; cottages, farmsteads with barns and fields,
+//                               a chief's hall, a well, a smithy, a bakery, a tavern,
+//                               a quarry, a palisade
+//                      town     cobbled streets, stone houses, a market, windmills,
+//                               a chapel and churchyard, stables
+//   Medieval age       city     stone walls and towers, a keep, a great temple,
+//                               a guildhall, a fountain in the square
+//                      kingdom  a city that rules the settlements around it, with
+//                               a castle that grows with the realm
 //
-// Workshops only help while someone works in them. Crowded settlements send a
-// band off to found a new home; hungry ones starve; empty ones fall to ruin.
+// From the village on, a settlement is planned (townplan.js): streets, plots
+// along them, and each kind of building where it makes sense. Workshops only
+// help while someone works in them. Crowded settlements send a band off to
+// found a new home; hungry ones starve; empty ones fall to ruin.
 //
 // All state is plain data: world.settlements, and a few fields on each person
 // (home, task, act, carry), so saving needs nothing extra.
@@ -19,8 +28,9 @@ import { Surface } from './world.js';
 import { DAYS_PER_YEAR, describeDate } from './simulation.js';
 import { spawnCreature, walkable, killWhere, personName } from './life.js';
 import { naturalFlora } from './terraform.js';
+import { STREET_HALF, levelGround, traceStreet, paveStreet, plotsAlong, wallLine, gatesOn, distToWall, inTerritory, buildable, findRoad, cellsToPoints, routeThrough, nearestOnStreets, slopeAt, clearLine } from './townplan.js';
 
-export const Tier = Object.freeze({ CAMP: 'camp', HAMLET: 'hamlet', VILLAGE: 'village', TOWN: 'town', CITY: 'city', RUIN: 'ruin' });
+export const Tier = Object.freeze({ CAMP: 'camp', HAMLET: 'hamlet', VILLAGE: 'village', TOWN: 'town', CITY: 'city', KINGDOM: 'kingdom', RUIN: 'ruin' });
 
 /**
  * The stages, in order. range: how far people go to work. radius: [base, per
@@ -29,27 +39,31 @@ export const Tier = Object.freeze({ CAMP: 'camp', HAMLET: 'hamlet', VILLAGE: 'vi
  * needs: to rise to this stage from the one before.
  */
 export const TIERS = {
-  camp: { name: 'Camp', era: 'Tribal age', rank: 0, range: 11, radius: [5, 1.4], fieldsPer: 0, split: 16, stoneCap: 0, title: 'Elder' },
+  camp: { name: 'Camp', era: 'Tribal age', rank: 0, range: 11, radius: [5, 1.4], fieldsPer: 0, split: 18, stoneCap: 0, title: 'Elder' },
   hamlet: {
-    name: 'Hamlet', era: 'Tribal age', rank: 1, range: 13, radius: [6, 1.6], fieldsPer: 9, split: 26, stoneCap: 40, title: 'Elder',
+    name: 'Hamlet', era: 'Tribal age', rank: 1, range: 14, radius: [6, 1.6], fieldsPer: 9, split: 32, stoneCap: 40, title: 'Elder',
     needs: { pop: 8, food: 25, wood: 20 },
   },
   village: {
-    name: 'Village', era: 'Early kingdom age', rank: 2, range: 15, radius: [7, 1.9], fieldsPer: 6, split: 46, stoneCap: 120, title: 'Chief',
+    name: 'Village', era: 'Early kingdom age', rank: 2, range: 17, radius: [7, 1.9], fieldsPer: 6, split: 64, stoneCap: 120, title: 'Chief',
     needs: { pop: 18, food: 30, wood: 40, built: ['storehouse', 'stones'] },
   },
   town: {
-    name: 'Town', era: 'Early kingdom age', rank: 3, range: 18, radius: [8, 2.1], fieldsPer: 5, split: 95, stoneCap: 300, title: 'Lord',
+    name: 'Town', era: 'Early kingdom age', rank: 3, range: 20, radius: [8, 2.1], fieldsPer: 5, split: 140, stoneCap: 300, title: 'Lord',
     needs: { pop: 40, food: 30, stone: 60, built: ['hall', 'well', 'smithy'] },
   },
   city: {
-    name: 'City', era: 'Medieval age', rank: 4, range: 22, radius: [9, 2.3], fieldsPer: 5, split: 220, stoneCap: 700, title: 'Lord',
+    name: 'City', era: 'Medieval age', rank: 4, range: 24, radius: [9, 2.3], fieldsPer: 5, split: 340, stoneCap: 700, title: 'Lord',
     needs: { pop: 90, food: 30, stone: 150, built: ['market', 'mill', 'chapel', 'palisade'] },
   },
+  kingdom: {
+    name: 'Kingdom', era: 'Medieval age', rank: 5, range: 28, radius: [10, 2.4], fieldsPer: 5, split: 560, stoneCap: 1500, title: 'King',
+    needs: { pop: 170, food: 30, stone: 300, built: ['keep', 'walls', 'temple'], vassals: 2 },
+  },
 };
-export const TIER_ORDER = ['camp', 'hamlet', 'village', 'town', 'city'];
+export const TIER_ORDER = ['camp', 'hamlet', 'village', 'town', 'city', 'kingdom'];
 
-/** A settlement's stage as a number: 0 camp … 4 city, -1 ruin. */
+/** A settlement's stage as a number: 0 camp … 5 kingdom, -1 ruin. */
 export function rankOf(s) {
   return TIERS[s.tier]?.rank ?? -1;
 }
@@ -59,7 +73,7 @@ export const RULES = {
   /** Homeless people within this many cells of each other make camp. */
   meetRadius: 9,
   /** No new camp this close to another settlement: join it instead. */
-  spacing: 18,
+  spacing: 46,
   /** Old enough to work and to have children of their own. */
   adultAge: 12 * DAYS_PER_YEAR,
   elderAge: 62 * DAYS_PER_YEAR,
@@ -94,30 +108,41 @@ export const BUILDINGS = {
   rack: { name: 'Drying rack', homes: 0, wood: 3, stone: 0, work: 3, radius: 0.5, from: 'camp', about: 'Dried meat and fish keep: foraging and fishing bring home more.' },
   roundhouse: { name: 'Roundhouse', homes: 5, wood: 16, stone: 0, work: 18, radius: 1.1, grade: 1, from: 'hamlet' },
   storehouse: { name: 'Granary', homes: 0, wood: 14, stone: 0, work: 14, radius: 0.72, from: 'hamlet', about: 'Raised off the ground: keeps more food from spoiling.' },
-  pen: { name: 'Sheep pen', homes: 0, wood: 10, stone: 0, work: 10, radius: 1.25, from: 'hamlet', about: 'A small flock: milk, wool and mutton every day.' },
-  stones: { name: 'Standing stones', homes: 0, wood: 0, stone: 14, work: 24, radius: 1.15, from: 'hamlet', faith: 1, about: 'A holy place. Faith holds people together in hard times.' },
+  pen: { name: 'Sheep pen', homes: 0, wood: 10, stone: 0, work: 10, radius: 1.25, from: 'hamlet', zone: 'edge', about: 'A small flock: milk, wool and mutton every day.' },
+  stones: { name: 'Standing stones', homes: 0, wood: 0, stone: 14, work: 24, radius: 1.15, from: 'hamlet', faith: 1, zone: 'edge', about: 'A holy place. Faith holds people together in hard times.' },
   cottage: { name: 'Cottage', homes: 5, wood: 28, stone: 0, work: 30, radius: 1.12, grade: 2, from: 'village' },
   longhouse: { name: 'Longhouse', homes: 8, wood: 44, stone: 0, work: 46, radius: 1.42, grade: 2, from: 'village' },
-  hall: { name: "Chief's hall", homes: 6, wood: 60, stone: 30, work: 90, radius: 1.95, from: 'village', about: 'The seat of the chief.' },
-  well: { name: 'Well', homes: 0, wood: 4, stone: 14, work: 14, radius: 0.48, from: 'village', about: 'Clean water: more children, and fires are put out sooner.' },
-  smithy: { name: 'Smithy', homes: 0, wood: 24, stone: 20, work: 36, radius: 1.05, from: 'village', staff: true, about: 'Iron tools: all work brings in more, while the smith is at the forge.' },
+  hall: { name: "Chief's hall", homes: 6, wood: 60, stone: 30, work: 90, radius: 1.95, from: 'village', zone: 'civic', about: 'The seat of the chief.' },
+  well: { name: 'Well', homes: 0, wood: 4, stone: 14, work: 14, radius: 0.48, from: 'village', zone: 'square', about: 'Clean water: more children, and fires are put out sooner.' },
+  smithy: { name: 'Smithy', homes: 0, wood: 24, stone: 20, work: 36, radius: 1.05, from: 'village', staff: true, zone: 'craft', about: 'Iron tools: all work brings in more, while the smith is at the forge.' },
   palisade: { name: 'Palisade', homes: 0, wood: 0, stone: 0, work: 0, radius: 0, ring: true, from: 'village', about: 'A wall of sharpened logs around the settlement.' },
+  farmhouse: { name: 'Farmstead', homes: 5, wood: 26, stone: 0, work: 28, radius: 1.12, grade: 2, keep: true, from: 'village', zone: 'farm', about: 'A farming family, who work the fields around their house.' },
+  barn: { name: 'Barn', homes: 0, wood: 30, stone: 0, work: 26, radius: 1.3, from: 'village', zone: 'farm', about: 'Hay and grain for the winter: more food is kept.' },
+  bakery: { name: 'Bakery', homes: 0, wood: 18, stone: 16, work: 30, radius: 0.95, from: 'village', staff: true, zone: 'craft', about: 'Bread from the harvest: the fields feed more, while the baker works.' },
+  tavern: { name: 'Tavern', homes: 3, wood: 36, stone: 8, work: 40, radius: 1.3, from: 'village', staff: true, zone: 'civic', about: 'Ale and company: people are happier, and more children are born.' },
+  lumbercamp: { name: "Woodcutters' camp", homes: 0, wood: 12, stone: 0, work: 14, radius: 0.95, from: 'hamlet', zone: 'wood', about: 'A store and saw pit at the forest edge: woodcutters bring back more timber.' },
+  fishery: { name: 'Fishing hut', homes: 0, wood: 12, stone: 0, work: 14, radius: 0.9, from: 'hamlet', zone: 'shore', about: 'Boats and nets on the shore: fishing brings in more.' },
+  quarry: { name: 'Quarry', homes: 0, wood: 16, stone: 0, work: 24, radius: 1.25, from: 'village', zone: 'stone', about: 'A cut rock face and a crane: masons bring back more stone.' },
   stonecot: { name: 'Stone cottage', homes: 5, wood: 16, stone: 22, work: 38, radius: 1.12, grade: 3, from: 'town' },
   townhouse: { name: 'Town house', homes: 9, wood: 34, stone: 30, work: 60, radius: 1.42, grade: 4, from: 'town' },
   tallhouse: { name: 'Timber town house', homes: 8, wood: 46, stone: 8, work: 56, radius: 1.2, grade: 4, from: 'town' },
-  mill: { name: 'Windmill', homes: 0, wood: 34, stone: 20, work: 48, radius: 0.95, from: 'town', staff: true, about: 'Grinds grain: fields feed more, while the miller is at work.' },
-  market: { name: 'Market', homes: 0, wood: 30, stone: 10, work: 30, radius: 1.75, from: 'town', staff: true, about: 'Traders swap food, timber and stone with neighbouring settlements.' },
-  chapel: { name: 'Chapel', homes: 0, wood: 20, stone: 50, work: 70, radius: 1.8, from: 'town', staff: true, faith: 2, about: 'A house of prayer.' },
+  mill: { name: 'Windmill', homes: 0, wood: 34, stone: 20, work: 48, radius: 0.95, from: 'town', staff: true, zone: 'mill', about: 'Grinds grain: fields feed more, while the miller is at work.' },
+  market: { name: 'Market', homes: 0, wood: 30, stone: 10, work: 30, radius: 1.75, from: 'town', staff: true, zone: 'square', about: 'Traders swap food, timber and stone with neighbouring settlements.' },
+  chapel: { name: 'Chapel', homes: 0, wood: 20, stone: 50, work: 70, radius: 1.8, from: 'town', staff: true, faith: 2, zone: 'civic', about: 'A house of prayer.' },
+  graveyard: { name: 'Churchyard', homes: 0, wood: 2, stone: 12, work: 12, radius: 1.4, from: 'town', faith: 1, zone: 'church', about: 'Where the dead are laid to rest, beside the chapel.' },
+  stable: { name: 'Stables', homes: 0, wood: 30, stone: 6, work: 30, radius: 1.3, from: 'town', zone: 'edge', about: 'Horses and carts: the market trades with places further away.' },
   walls: { name: 'Stone walls', homes: 0, wood: 0, stone: 0, work: 0, radius: 0, ring: true, from: 'city', about: 'Stone walls with towers and a gatehouse.' },
-  keep: { name: 'Keep', homes: 10, wood: 40, stone: 200, work: 220, radius: 3.2, from: 'city', about: 'The stronghold of the lord.' },
-  temple: { name: 'Great temple', homes: 0, wood: 50, stone: 160, work: 200, radius: 3.0, from: 'city', staff: true, faith: 4, about: 'A great house of worship, seen for miles.' },
-  guildhall: { name: 'Guildhall', homes: 4, wood: 40, stone: 60, work: 100, radius: 1.9, from: 'city', staff: true, about: 'Craft guilds: workshops turn out more.' },
+  keep: { name: 'Keep', homes: 10, wood: 40, stone: 200, work: 220, radius: 3.2, from: 'city', zone: 'civic', about: 'The stronghold of the lord.' },
+  temple: { name: 'Great temple', homes: 0, wood: 50, stone: 160, work: 200, radius: 3.0, from: 'city', staff: true, faith: 4, zone: 'civic', about: 'A great house of worship, seen for miles.' },
+  guildhall: { name: 'Guildhall', homes: 4, wood: 40, stone: 60, work: 100, radius: 1.9, from: 'city', staff: true, zone: 'civic', about: 'Craft guilds: workshops turn out more.' },
+  fountain: { name: 'Fountain', homes: 0, wood: 0, stone: 24, work: 24, radius: 0.85, from: 'city', zone: 'square', about: 'Clean water in the square: more children, and fires are put out sooner.' },
+  castle: { name: 'Castle', homes: 16, wood: 80, stone: 400, work: 420, radius: 3.5, from: 'kingdom', zone: 'castle', about: "The king's castle. It is made greater as the kingdom grows." },
 };
 
 /** Food a trip brings home, by kind of work (before the season and the land). */
 const YIELD = { forage: 120, fish: 130, farm: 190, deer: 230, sheep: 170, wood: 30, stone: 24 };
 /** Days spent working once there. */
-const WORK_DAYS = { forage: 2, fish: 2.5, farm: 3, wood: 2.5, stone: 3, build: 3, idle: 3, play: 3, tend: 4 };
+const WORK_DAYS = { forage: 2, fish: 2.5, farm: 3, wood: 2.5, stone: 3, build: 3, idle: 3, play: 3, tend: 4, home: 5, visit: 2.5 };
 /** Harvest by season: spring, summer, autumn, winter. */
 const FORAGE_SEASON = [0.8, 1.1, 1.25, 0.35];
 const FARM_SEASON = [0.55, 0.9, 1.6, 0.12];
@@ -144,7 +169,7 @@ function settlementName(world, rand) {
 }
 
 /** Thatch, hide and timber pens burn fast. */
-const FLIMSY = new Set(['tent', 'rack', 'pen', 'roundhouse', 'storehouse']);
+const FLIMSY = new Set(['tent', 'rack', 'pen', 'roundhouse', 'storehouse', 'barn', 'lumbercamp', 'fishery', 'stable']);
 
 /** Homes each stage builds (repeats make one likelier). */
 const HOMES = [
@@ -153,26 +178,38 @@ const HOMES = [
   ['cottage', 'cottage', 'longhouse'],
   ['stonecot', 'tallhouse', 'townhouse', 'cottage'],
   ['townhouse', 'tallhouse', 'stonecot'],
+  ['townhouse', 'tallhouse', 'tallhouse', 'stonecot'],
 ];
 /** Homes worse than this grade are replaced, stage by stage. */
-const UPGRADE_BELOW = [0, 1, 2, 2, 3];
+const UPGRADE_BELOW = [0, 1, 2, 2, 3, 3];
 /** What each stage builds beyond homes, in order: [type, from rank, to rank, how many for a population, at population]. */
 const WISHES = [
   ['rack', 0, 1, () => 1, 3],
-  ['storehouse', 1, 4, (p) => 1 + Math.floor(p / 30), 0],
-  ['stones', 1, 4, () => 1, 10],
-  ['pen', 1, 4, (p) => 1 + Math.floor(p / 45), 12],
-  ['well', 2, 4, (p) => 1 + Math.floor(p / 40), 0],
-  ['smithy', 2, 4, () => 1, 16],
-  ['hall', 2, 4, () => 1, 22],
-  ['palisade', 2, 4, () => 1, 30],
-  ['market', 3, 4, () => 1, 0],
-  ['mill', 3, 4, (p) => 1 + Math.floor(p / 60), 0],
-  ['chapel', 3, 4, () => 1, 0],
-  ['walls', 4, 4, () => 1, 0],
+  ['storehouse', 1, 5, (p) => 1 + Math.floor(p / 40), 0],
+  ['lumbercamp', 1, 5, () => 1, 9],
+  ['fishery', 1, 5, () => 1, 9],
+  ['stones', 1, 5, () => 1, 10],
+  ['pen', 1, 5, (p) => 1 + Math.floor(p / 60), 12],
+  ['farmhouse', 2, 5, (p) => Math.ceil(p / 24), 0],
+  ['well', 2, 5, (p) => 1 + Math.floor(p / 60), 0],
+  ['smithy', 2, 5, () => 1, 16],
+  ['barn', 2, 5, (p) => Math.ceil(p / 50), 20],
+  ['hall', 2, 5, () => 1, 22],
+  ['quarry', 2, 5, () => 1, 24],
+  ['bakery', 2, 5, (p) => 1 + Math.floor(p / 140), 28],
+  ['tavern', 2, 5, (p) => 1 + Math.floor(p / 160), 32],
+  ['palisade', 2, 3, () => 1, 34],
+  ['market', 3, 5, () => 1, 0],
+  ['mill', 3, 5, (p) => 1 + Math.floor(p / 160), 0],
+  ['chapel', 3, 5, () => 1, 0],
+  ['graveyard', 3, 5, () => 1, 60],
+  ['stable', 3, 5, () => 1, 70],
+  ['walls', 4, 5, () => 1, 0],
   ['keep', 4, 4, () => 1, 0],
-  ['temple', 4, 4, () => 1, 0],
-  ['guildhall', 4, 4, () => 1, 110],
+  ['temple', 4, 5, () => 1, 0],
+  ['fountain', 4, 5, () => 1, 0],
+  ['guildhall', 4, 5, () => 1, 110],
+  ['castle', 5, 5, () => 1, 0],
 ];
 
 /** Chronicle lines for buildings worth remembering. */
@@ -188,6 +225,9 @@ const RAISED = {
   keep: 'A keep was built at {s}, seat of its lords.',
   temple: 'A great temple was finished at {s}, after years of work.',
   guildhall: 'The craft guilds of {s} built a guildhall.',
+  tavern: 'A tavern opened its doors at {s}.',
+  quarry: 'The people of {s} opened a quarry.',
+  castle: 'A castle was raised at {s}, the seat of its kings.',
 };
 
 const cellOf = (world, x, z) => Math.round(z) * world.width + Math.round(x);
@@ -222,18 +262,32 @@ export function buildingAt(world, x, z) {
   return null;
 }
 
-/** Does a building stand on a point (widened by pad)? Walls are rings. */
+/** A building's footprint radius: castles grow, so theirs is their own. */
+export function radiusOf(b) {
+  return b.r ?? BUILDINGS[b.type]?.radius ?? 1;
+}
+
+/** Ground a building keeps clear around it, for one that will grow. */
+function claimOf(b) {
+  return b.reserve ?? radiusOf(b);
+}
+
+/** Does a building stand on a point (widened by pad)? Walls run along a line. */
 export function covers(b, x, z, pad = 0) {
   const def = BUILDINGS[b.type];
-  if (def.ring) return Math.abs(Math.hypot(x - b.x, z - b.z) - b.ring) <= 0.45 + pad;
-  const r = def.radius + pad;
+  if (def.ring) {
+    if (b.line) return distToWall(b, x, z) <= 0.45 + pad;
+    return Math.abs(Math.hypot(x - b.x, z - b.z) - b.ring) <= 0.45 + pad;
+  }
+  const r = radiusOf(b) + pad;
   return (x - b.x) ** 2 + (z - b.z) ** 2 <= r * r;
 }
 
 /** How far from its centre a building reaches. */
 function reach(b) {
   const def = BUILDINGS[b.type];
-  return (def.ring ? b.ring + 0.45 : def.radius) + 0.3;
+  if (def.ring) return (b.line ? Math.max(...b.line.map(([x, z]) => Math.hypot(x - b.x, z - b.z))) : b.ring) + 0.75;
+  return claimOf(b) + 0.3;
 }
 
 /** Has this settlement finished a building of this kind? */
@@ -258,6 +312,7 @@ export function growthNeeds(s) {
   if (n.wood && s.wood < n.wood) missing.push(`${n.wood} wood`);
   if (n.stone && s.stone < n.stone) missing.push(`${n.stone} stone`);
   for (const t of n.built ?? []) if (!hasBuilt(s, t)) missing.push(BUILDINGS[t].name.toLowerCase());
+  if (n.vassals && (s.vassals ?? 0) < n.vassals) missing.push(`${n.vassals} settlements sworn to it`);
   return { tier: next, missing };
 }
 
@@ -270,6 +325,10 @@ export function workBoost(world, s, kind) {
     else if (b.type === 'guildhall') f *= 1.1;
     else if (b.type === 'mill' && kind === 'farm') f *= 1.3;
     else if (b.type === 'rack' && (kind === 'forage' || kind === 'fish' || kind === 'hunt')) f *= 1.1;
+    else if (b.type === 'lumbercamp' && kind === 'wood') f *= 1.35;
+    else if (b.type === 'quarry' && kind === 'stone') f *= 1.5;
+    else if (b.type === 'fishery' && kind === 'fish') f *= 1.35;
+    else if (b.type === 'bakery' && kind === 'farm') f *= 1.15;
   }
   return f;
 }
@@ -293,6 +352,16 @@ const TEND_WORDS = {
   guildhall: 'Meeting with the guild',
 };
 
+const VISIT_WORDS = {
+  tavern: 'Drinking at the tavern',
+  market: 'Shopping at the market',
+  chapel: 'At prayer',
+  temple: 'At worship',
+  well: 'Drawing water',
+  fountain: 'Chatting by the fountain',
+  square: 'Sitting in the square',
+};
+
 /** A readable phrase for what a person is doing. */
 export function describeTask(c) {
   const t = c.task;
@@ -308,13 +377,15 @@ export function describeTask(c) {
     case 'build': return 'Building';
     case 'tend': return TEND_WORDS[t.what] ?? 'At work';
     case 'play': return 'Playing';
+    case 'home': return 'At home';
+    case 'visit': return VISIT_WORDS[t.what] ?? 'Out and about';
     case 'move': return 'Travelling to a new home';
     default: return 'Resting';
   }
 }
 
 /** Is this ground good to build on? Flat, dry, not burning, not taken. */
-function siteOk(world, x, z, r) {
+function siteOk(world, x, z, r, rise = 0.55) {
   let lo = Infinity;
   let hi = -Infinity;
   for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]]) {
@@ -329,19 +400,19 @@ function siteOk(world, x, z, r) {
     lo = Math.min(lo, h);
     hi = Math.max(hi, h);
   }
-  return hi - lo < 0.55;
+  return hi - lo < rise;
 }
 
 function overlaps(world, x, z, r, ignore = null) {
   for (const s of world.settlements) {
-    if (dist2(s, x, z) > (s.radius + 12) ** 2) continue;
+    if (dist2(s, x, z) > (s.radius + 40) ** 2) continue;
     for (const b of s.buildings) {
       if (b === ignore) continue;
       if (BUILDINGS[b.type].ring) {
-        if (Math.abs(Math.hypot(x - b.x, z - b.z) - b.ring) < r + 0.9) return true;
+        if (b.line ? distToWall(b, x, z) < r + 0.9 : Math.abs(Math.hypot(x - b.x, z - b.z) - b.ring) < r + 0.9) return true;
         continue;
       }
-      const rr = r + BUILDINGS[b.type].radius + 0.35;
+      const rr = r + claimOf(b) + 0.35;
       if (dist2(b, x, z) < rr * rr) return true;
     }
   }
@@ -356,6 +427,9 @@ function claimGround(world, b, sim) {
     for (let x = Math.floor(b.x - r); x <= Math.ceil(b.x + r); x++) {
       if (!world.inBounds(x, z) || !covers(b, x, z, 0.3)) continue;
       const i = z * W + x;
+      // Streets, and gates in walls, stay open.
+      if (world.surface[i] & Surface.ROAD && b.type !== 'campfire') continue;
+      if (b.gates && b.line && b.gates.some((g) => Math.hypot(g.x - x, g.z - z) < 1.6)) continue;
       world.surface[i] |= Surface.BUILT;
       world.flora[i] = Math.min(world.flora[i], 30);
       world.regrow.delete(i);
@@ -395,21 +469,54 @@ function stillBuilt(world, x, z, except) {
   return false;
 }
 
-/** Where buildings of each kind like to stand: [nearest, spread] from the centre. */
+/** Where buildings of each kind like to stand in a camp or hamlet: [nearest, spread] from the centre. */
 const PLACE = {
   tent: [2.0, 2.8],
   rack: [1.6, 2.2],
   well: [1.3, 2.4],
-  market: [2.6, 2.6],
-  stones: [4.5, 4],
-  pen: [5, 5],
-  mill: [6, 6],
+  stones: [5, 4],
+  pen: [5.5, 5],
+  storehouse: [3.5, 2.5],
+  roundhouse: [3.2, 3.2],
 };
 
-/** Find a free spot for a building around a settlement's centre. */
-function findSite(world, s, type, rand) {
-  if (BUILDINGS[type].ring) return ringSite(world, s, type, rand);
-  const r = BUILDINGS[type].radius;
+/** How far out the built-up land reaches from the centre. */
+export function builtReach(s) {
+  let R = 3;
+  for (const b of s.buildings) {
+    const def = BUILDINGS[b.type];
+    if (!def || def.ring || def.zone === 'wood' || def.zone === 'stone' || def.zone === 'shore') continue;
+    R = Math.max(R, Math.hypot(b.x - s.x, b.z - s.z) + radiusOf(b));
+  }
+  return R;
+}
+
+/** Castles grow with the realm: footprint radius by level (1..5). */
+export function castleRadius(level) {
+  return 2.6 + level * 0.9;
+}
+
+/** Is this ground good for a building of radius r for this settlement? */
+function plotOk(world, s, x, z, r, { road = true } = {}) {
+  // Planned places level their plots, so they can build on a slope.
+  const rise = rankOf(s) >= 2 ? 0.75 + r * 0.45 : 0.55;
+  return siteOk(world, x, z, r, rise) && !overlaps(world, x, z, r) && (!road || !onRoad(world, x, z, r * 0.85)) && inTerritory(world, s, x, z, r + 1.5);
+}
+
+/** Find a free spot for a building. */
+function findSite(world, s, type, rand, sim, sys = null) {
+  const def = BUILDINGS[type];
+  if (def.ring) return ringSite(world, s, type);
+  if (type === 'castle' || type === 'keep') return castleSite(world, s, type);
+  if (def.zone === 'wood' || def.zone === 'stone' || def.zone === 'shore') return resourceSite(world, s, type, rand);
+  if (rankOf(s) >= 2 && s.streets?.length) {
+    const site = planSite(world, s, type, rand);
+    if (site) return site;
+    // No plot is free: the streets grow, and the next try may find one.
+    growStreets(world, s, rand, sim, sys);
+    return planSite(world, s, type, rand);
+  }
+  const r = def.radius;
   const pop = s.pop ?? 3;
   const place = PLACE[type];
   for (let k = 0; k < 160; k++) {
@@ -419,7 +526,7 @@ function findSite(world, s, type, rand) {
       : 2.6 + rand() * (2.2 + Math.sqrt(pop) * 1.15) + k * 0.06;
     const x = s.x + Math.cos(a) * ring;
     const z = s.z + Math.sin(a) * ring;
-    if (!siteOk(world, x, z, r) || overlaps(world, x, z, r) || onRoad(world, x, z, r * 0.8)) continue;
+    if (!plotOk(world, s, x, z, r)) continue;
     // Front door faces the centre.
     const rot = Math.atan2(s.x - x, s.z - z);
     return { type, x, z, rot, built: 0 };
@@ -427,32 +534,453 @@ function findSite(world, s, type, rand) {
   return null;
 }
 
-/** Does a disc lie on a road? Roads are kept clear. */
-function onRoad(world, x, z, r) {
-  for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
-    if (world.surface[cellOf(world, x + dx, z + dz)] & Surface.ROAD) return true;
+/**
+ * A plot for a building in a planned settlement: the best free plot along
+ * the streets for its kind. Civic buildings want the square and the main
+ * street, workshops the main streets, homes anywhere near the middle, farms
+ * and pens the edge, a churchyard the chapel's side, a windmill high ground.
+ */
+function planSite(world, s, type, rand) {
+  const def = BUILDINGS[type];
+  const r = def.radius;
+  let zone = def.zone ?? 'home';
+  if (zone === 'square') {
+    // In the square if there is room, else on the main street near it.
+    const sq = squareSite(world, s, type, rand);
+    if (sq) return sq;
+    zone = 'civic';
+  }
+  const R = builtReach(s);
+  const kinds = zone === 'farm' || zone === 'edge' || zone === 'mill' ? null : ['main', 'lane'];
+  const chapel = s.buildings.find((b) => b.type === 'chapel');
+  const farms = s.buildings.filter((b) => b.type === 'farmhouse' && !s.buildings.some((o) => o.type === 'barn' && Math.hypot(o.x - b.x, o.z - b.z) < 5));
+  const scored = [];
+  for (const p of plotsAlong(s, r, { kinds })) {
+    const d = Math.hypot(p.x - s.x, p.z - s.z);
+    const main = p.street.kind === 'main' ? 1 : 0;
+    let score;
+    switch (zone) {
+      case 'civic':
+        score = -d * 1.3 + main * 3;
+        break;
+      case 'church':
+        score = chapel ? -Math.hypot(p.x - chapel.x, p.z - chapel.z) * 2 : -d;
+        break;
+      case 'craft':
+        score = -Math.abs(d - R * 0.6) + main * 2.5;
+        break;
+      case 'farm':
+        if (type === 'barn') score = farms.length ? -Math.min(...farms.map((f) => Math.hypot(p.x - f.x, p.z - f.z))) * 2 : d - Math.max(0, d - R - 5) * 2;
+        else score = d - Math.max(0, d - R - 4) * 2.5 + (p.street.kind === 'track' ? 2 : 0);
+        break;
+      case 'edge':
+        score = d * 0.6 - Math.max(0, d - R - 6) * 2;
+        break;
+      case 'mill':
+        score = world.height[cellOf(world, p.x, p.z)] * 1.5 + d * 0.3 - Math.max(0, d - R - 8) * 2;
+        break;
+      default:
+        // Homes fill in from the middle, with a little chance in it.
+        score = -d * 0.7 + rand() * 4;
+    }
+    scored.push([score, p]);
+  }
+  scored.sort((a, b) => b[0] - a[0]);
+  for (let k = 0; k < scored.length && k < 900; k++) {
+    const p = scored[k][1];
+    if (plotOk(world, s, p.x, p.z, r)) return { type, x: +p.x.toFixed(2), z: +p.z.toFixed(2), rot: +p.rot.toFixed(3), built: 0 };
+  }
+  return null;
+}
+
+/** The well, the market and the fountain stand in the square itself. */
+function squareSite(world, s, type, rand) {
+  const r = BUILDINGS[type].radius;
+  const rings = type === 'market' ? [1.6, 2.4, 3.2] : type === 'fountain' ? [0, 0.8, 1.6] : [1.2, 2.2, 3];
+  for (const ring of rings) {
+    for (let k = 0; k < 24; k++) {
+      const a = rand() * Math.PI * 2;
+      const x = s.x + Math.cos(a) * ring;
+      const z = s.z + Math.sin(a) * ring;
+      if (plotOk(world, s, x, z, r, { road: false })) return { type, x, z, rot: Math.atan2(s.x - x, s.z - z), built: 0 };
+    }
+  }
+  return null;
+}
+
+/** What a camp for timber, stone or fish needs under and around it. */
+function resourceHere(world, kind, x, z) {
+  const W = world.width;
+  if (!world.inBounds(x, z)) return false;
+  const i = z * W + x;
+  const b = world.biome[i];
+  if (kind === 'wood') return world.flora[i] >= 120 && world.maturity[i] > 100 && b !== Biome.WATER;
+  if (kind === 'stone') return b === Biome.MOUNTAIN || b === Biome.HILLS || b === Biome.BADLANDS;
+  // Shore: dry land with open water beside it.
+  if (world.height[i] <= 0.3) return false;
+  for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) {
+    const j = (z + dz) * W + x + dx;
+    if (world.inBounds(x + dx, z + dz) && world.height[j] < -0.4) return true;
   }
   return false;
 }
 
-/** A wall around everything built so far, with gates where the roads leave. */
-function ringSite(world, s, type, rand) {
-  let R = s.radius * 0.7;
-  for (const b of s.buildings) {
-    const def = BUILDINGS[b.type];
-    if (def.ring) R = Math.max(R, b.ring + 1.6);
-    else R = Math.max(R, Math.hypot(b.x - s.x, b.z - s.z) + def.radius + 1.4);
+/** Camps for timber, stone and fish stand where those are, on the near side. */
+function resourceSite(world, s, type, rand) {
+  const def = BUILDINGS[type];
+  const kind = def.zone === 'shore' ? 'shore' : def.zone;
+  const range = (TIERS[s.tier] ?? TIERS.camp).range + (kind === 'stone' ? 10 : 2);
+  const r = def.radius;
+  let best = null;
+  let bd = Infinity;
+  for (let k = 0; k < 360; k++) {
+    const a = rand() * Math.PI * 2;
+    const d = 4 + Math.sqrt(rand()) * range;
+    const x = Math.round(s.x + Math.cos(a) * d);
+    const z = Math.round(s.z + Math.sin(a) * d);
+    if (d >= bd || !resourceHere(world, kind, x, z)) continue;
+    // Step back toward home onto ground that will take a building.
+    for (let j = 0; j < 6; j++) {
+      const t = (j * 0.9 + (kind === 'shore' ? 0.6 : 1.4)) / d;
+      const px = x + (s.x - x) * t;
+      const pz = z + (s.z - z) * t;
+      if (plotOk(world, s, px, pz, r) && buildable(world, px, pz, 0.8)) {
+        bd = d;
+        const rot = kind === 'shore' ? Math.atan2(x - px, z - pz) : Math.atan2(s.x - px, s.z - pz);
+        best = { type, x: +px.toFixed(2), z: +pz.toFixed(2), rot: +rot.toFixed(3), built: 0 };
+        break;
+      }
+    }
   }
-  const n = R > 16 ? 4 : 3;
-  const a0 = rand() * Math.PI * 2;
-  const gates = Array.from({ length: n }, (_, k) => +(a0 + (k / n) * Math.PI * 2 + (rand() - 0.5) * 0.4).toFixed(3));
-  const len = Math.PI * 2 * R;
+  return best;
+}
+
+/**
+ * The keep wants high ground near the heart of the place, with room about it:
+ * one day a castle will be raised around it, and grow with the realm.
+ */
+function castleSite(world, s, type = 'castle') {
+  const keep = s.buildings.find((b) => b.type === 'keep');
+  const reserve = castleRadius(5);
+  if (type === 'castle' && keep) return { type, x: keep.x, z: keep.z, rot: keep.rot, built: 0, level: 1, r: castleRadius(1), reserve };
+  const R = builtReach(s);
+  const r = type === 'castle' ? castleRadius(1) : BUILDINGS.keep.radius;
+  let best = null;
+  let bs = -Infinity;
+  for (let k = 0; k < 600; k++) {
+    const a = (k * 2.399) % (Math.PI * 2);
+    const d = R * 0.35 + (k / 600) * (R * 0.9 + 14);
+    const x = s.x + Math.cos(a) * d;
+    const z = s.z + Math.sin(a) * d;
+    if (!buildable(world, x, z, 1.0) || !inTerritory(world, s, x, z, reserve + 1)) continue;
+    const h = world.height[cellOf(world, x, z)];
+    const score = h * 1.5 - Math.abs(d - R * 0.7) * 0.25;
+    if (score <= bs) continue;
+    if (!siteOkLoose(world, x, z, r, 2.4) || overlaps(world, x, z, reserve) || onRoad(world, x, z, r)) continue;
+    bs = score;
+    best = { type, x: +x.toFixed(2), z: +z.toFixed(2), rot: +Math.atan2(s.x - x, s.z - z).toFixed(3), built: 0, reserve };
+    if (type === 'castle') Object.assign(best, { level: 1, r });
+  }
+  return best;
+}
+
+/** Like siteOk, but for big works on uneven ground: allows more rise across the footprint. */
+function siteOkLoose(world, x, z, r, rise) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2;
+    for (const f of [0, 0.6, 1]) {
+      const px = x + Math.cos(a) * r * f;
+      const pz = z + Math.sin(a) * r * f;
+      if (!walkable(world, px, pz)) return false;
+      const i = cellOf(world, px, pz);
+      if (world.surface[i] & (Surface.FIELD | Surface.LAVA) || world.height[i] < 0.3) return false;
+      lo = Math.min(lo, world.height[i]);
+      hi = Math.max(hi, world.height[i]);
+    }
+  }
+  return hi - lo < rise;
+}
+
+/** Does a disc lie on a road? Roads are kept clear. */
+function onRoad(world, x, z, r) {
+  const W = world.width;
+  for (let cz = Math.ceil(z - r); cz <= Math.floor(z + r); cz++) {
+    for (let cx = Math.ceil(x - r); cx <= Math.floor(x + r); cx++) {
+      if (!world.inBounds(cx, cz) || (cx - x) ** 2 + (cz - z) ** 2 > r * r) continue;
+      if (world.surface[cz * W + cx] & Surface.ROAD) return true;
+    }
+  }
+  return world.surface[cellOf(world, x, z)] & Surface.ROAD ? true : false;
+}
+
+/** A wall around everything built so far, kept to the settlement's own ground, with gates where streets leave. */
+function ringSite(world, s, type) {
   const stone = type === 'walls';
+  const within = (b) => {
+    const z = BUILDINGS[b.type].zone;
+    return z !== 'wood' && z !== 'stone' && z !== 'shore' && z !== 'farm' && z !== 'mill';
+  };
+  const others = world.settlements.flatMap((o) => (o === s ? [] : o.buildings.filter((b) => b.line)));
+  const avoid = (x, z) => others.some((b) => Math.abs(b.x - x) < 80 && Math.abs(b.z - z) < 80 && distToWall(b, x, z) < 2.5);
+  const line = wallLine(world, s, { margin: stone ? 2.4 : 1.7, min: stone ? 9 : 6, radius: radiusOf, within, avoid });
+  const gates = gatesOn(line, s.streets ?? []);
+  let len = 0;
+  const N = line.pts.length;
+  for (let k = 0; k < N; k++) {
+    if (line.skip[k]) continue;
+    const [ax, az] = line.pts[k];
+    const [bx, bz] = line.pts[(k + 1) % N];
+    len += Math.hypot(bx - ax, bz - az);
+  }
+  if (len < 10) return null;
   return {
-    type, x: s.x, z: s.z, rot: 0, built: 0, ring: +R.toFixed(2), gates,
+    type, x: s.x, z: s.z, rot: 0, built: 0, line: line.pts, skip: line.skip, gates,
     cost: { wood: stone ? Math.round(len * 0.3) : Math.round(len * 1.1), stone: stone ? Math.round(len * 2.4) : 0 },
     work: Math.round(len * (stone ? 2.6 : 1.1)),
   };
+}
+
+// ---------------------------------------------------------------- streets
+
+/** Huts that a planned street may sweep away: tents, roundhouses and racks. */
+const CLEARABLE = new Set(['tent', 'roundhouse', 'rack']);
+
+/** What stands in a new street's way, apart from huts it can clear. */
+function streetTaken(s, pad) {
+  return (x, z) => s.buildings.some((b) => !BUILDINGS[b.type].ring && b.type !== 'campfire' && !CLEARABLE.has(b.type) && covers(b, x, z, pad));
+}
+
+/** Clear the huts a new street runs through; their people find other roofs. */
+function clearFor(world, s, st, sim, sys) {
+  const half = STREET_HALF[st.kind] ?? 0.6;
+  for (const b of [...s.buildings]) {
+    if (!CLEARABLE.has(b.type)) continue;
+    const r = radiusOf(b) + half + 0.2;
+    if (!st.pts.some(([x, z]) => (x - b.x) ** 2 + (z - b.z) ** 2 < r * r)) continue;
+    if (sys) sys.removeBuilding(world, sim, s, b);
+    else {
+      s.buildings.splice(s.buildings.indexOf(b), 1);
+      releaseGround(world, b, sim);
+    }
+    s.wood += BUILDINGS[b.type].wood * 0.4;
+  }
+}
+
+/** Lay out the first streets when a hamlet becomes a village: a square and main streets out from it. */
+function layoutStreets(world, s, rand, sim, sys = null) {
+  s.streets = [];
+  const taken = streetTaken(s, 0.5);
+  // Main streets head for the neighbours first, then out into open land.
+  const toward = world.settlements
+    .filter((o) => o !== s && o.tier !== Tier.RUIN && o.settled)
+    .map((o) => ({ a: Math.atan2(o.z - s.z, o.x - s.x), d: Math.hypot(o.x - s.x, o.z - s.z) }))
+    .sort((p, q) => p.d - q.d)
+    .slice(0, 2)
+    .map((o) => o.a);
+  const want = 3;
+  const len = 9 + Math.sqrt(s.pop) * 1.4;
+  const tries = [];
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * Math.PI * 2;
+    const pts = traceStreet(world, s, s.x + Math.cos(a) * 2.8, s.z + Math.sin(a) * 2.8, a, len, { taken, built: false });
+    const toNeighbour = toward.some((t) => Math.abs(Math.atan2(Math.sin(a - t), Math.cos(a - t))) < 0.4) ? 6 : 0;
+    tries.push({ a, pts, score: pts.length + toNeighbour + rand() * 2 });
+  }
+  tries.sort((p, q) => q.score - p.score);
+  for (const t of tries) {
+    if (s.streets.length >= want) break;
+    if (t.pts.length < 4) continue;
+    if (s.streets.some((st) => Math.abs(Math.atan2(Math.sin(st.a - t.a), Math.cos(st.a - t.a))) < 1.2)) continue;
+    // Each street starts at the square.
+    t.pts.unshift([+(s.x + Math.cos(t.a) * 1.2).toFixed(2), +(s.z + Math.sin(t.a) * 1.2).toFixed(2)]);
+    s.streets.push({ kind: 'main', a: +t.a.toFixed(3), pts: t.pts });
+  }
+  // The huts in the way, and on the square, make room.
+  for (const st of s.streets) clearFor(world, s, st, sim, sys);
+  clearFor(world, s, { kind: 'lane', pts: [[s.x, s.z]] }, sim, sys);
+  paveSquare(world, s, sim);
+  for (const st of s.streets) paveStreet(world, st, sim, rankOf(s) >= 3);
+}
+
+/** The square at the heart: open, trodden ground, cobbled in a town. */
+function paveSquare(world, s, sim) {
+  const R = rankOf(s) >= 4 ? 3.6 : 2.8;
+  const W = world.width;
+  for (let z = Math.floor(s.z - R); z <= Math.ceil(s.z + R); z++) {
+    for (let x = Math.floor(s.x - R); x <= Math.ceil(s.x + R); x++) {
+      if (!world.inBounds(x, z) || Math.hypot(x - s.x, z - s.z) > R) continue;
+      const i = z * W + x;
+      if (world.height[i] <= 0.1 || world.surface[i] & (Surface.FIELD | Surface.LAVA | Surface.BUILT)) continue;
+      world.surface[i] |= Surface.ROAD;
+      if (rankOf(s) >= 3) world.surface[i] |= Surface.PAVED;
+      world.flora[i] = Math.min(world.flora[i], 10);
+      world.regrow.delete(i);
+    }
+  }
+  sim?.changed(Math.floor(s.x - R), Math.floor(s.z - R), Math.ceil(s.x + R) + 1, Math.ceil(s.z + R) + 1);
+}
+
+/** More room: another main street, a longer one, or a lane off one. */
+function growStreets(world, s, rand, sim, sys = null) {
+  s.streets ??= [];
+  const mains = s.streets.filter((st) => st.kind === 'main');
+  const rank = rankOf(s);
+  const wantMains = rank >= 4 ? 5 : rank >= 3 ? 4 : 3;
+  const taken = streetTaken(s, 0.4);
+  // Streets grow with the people, not ahead of them; only main streets may take farmland.
+  if (s.streets.reduce((n, st) => n + (st.kind === 'track' ? 0 : st.pts.length), 0) > 40 + s.pop * 1.5) return false;
+  const opts = { taken, fields: true, built: false };
+  const laneOpts = { taken, fields: false, built: false };
+  const roll = rand();
+  if (mains.length < wantMains && roll < 0.5) {
+    // Another main street, in the widest gap between the others.
+    const angles = mains.map((st) => st.a).sort((p, q) => p - q);
+    let a = rand() * Math.PI * 2;
+    if (angles.length) {
+      let gap = -1;
+      for (let k = 0; k < angles.length; k++) {
+        const a0 = angles[k];
+        const a1 = k + 1 < angles.length ? angles[k + 1] : angles[0] + Math.PI * 2;
+        if (a1 - a0 > gap) {
+          gap = a1 - a0;
+          a = a0 + gap / 2;
+        }
+      }
+    }
+    const pts = traceStreet(world, s, s.x + Math.cos(a) * 2.8, s.z + Math.sin(a) * 2.8, a, 10 + Math.sqrt(s.pop), opts);
+    if (pts.length >= 4) {
+      pts.unshift([+(s.x + Math.cos(a) * 1.2).toFixed(2), +(s.z + Math.sin(a) * 1.2).toFixed(2)]);
+      const st = { kind: 'main', a: +a.toFixed(3), pts };
+      takeFields(world, s, st, sim);
+      clearFor(world, s, st, sim, sys);
+      s.streets.push(st);
+      paveStreet(world, st, sim, rank >= 3);
+      return true;
+    }
+  }
+  if (roll < 0.75 && mains.length) {
+    // Lengthen the shortest main street.
+    const st = mains.reduce((p, q) => (p.pts.length <= q.pts.length ? p : q));
+    const n = st.pts.length;
+    const [ax, az] = st.pts[n - 2];
+    const [bx, bz] = st.pts[n - 1];
+    const more = traceStreet(world, s, bx, bz, Math.atan2(bz - az, bx - ax), 7, opts);
+    if (more.length > 2) {
+      const ext = { kind: st.kind, pts: more };
+      takeFields(world, s, ext, sim);
+      clearFor(world, s, ext, sim, sys);
+      st.pts.push(...more.slice(1));
+      paveStreet(world, ext, sim, rank >= 3);
+      return true;
+    }
+  }
+  // A lane off a street, square to it.
+  const parents = s.streets.filter((st) => st.kind === 'main' || st.kind === 'lane');
+  for (let k = 0; k < 12 && parents.length; k++) {
+    const st = parents[Math.floor(rand() * parents.length)];
+    if (st.pts.length < 5) continue;
+    const j = 2 + Math.floor(rand() * (st.pts.length - 3));
+    const [ax, az] = st.pts[j - 1];
+    const [bx, bz] = st.pts[j];
+    const along = Math.atan2(bz - az, bx - ax);
+    const side = rand() < 0.5 ? 1 : -1;
+    const a = along + (side * Math.PI) / 2;
+    // Keep lanes apart.
+    if (s.streets.some((o) => o.kind === 'lane' && Math.hypot(o.pts[0][0] - bx, o.pts[0][1] - bz) < 6)) continue;
+    const half = st.kind === 'main' ? 0.95 : 0.6;
+    const x0 = bx + Math.cos(a) * (half + 0.9);
+    const z0 = bz + Math.sin(a) * (half + 0.9);
+    const pts = traceStreet(world, s, x0, z0, a, 8 + Math.floor(rand() * 6), laneOpts);
+    if (pts.length < 4) continue;
+    pts.unshift([bx, bz]);
+    const lane = { kind: 'lane', pts };
+    takeFields(world, s, lane, sim);
+    clearFor(world, s, lane, sim, sys);
+    s.streets.push(lane);
+    paveStreet(world, lane, sim, rank >= 4);
+    return true;
+  }
+  return false;
+}
+
+/** Fields a new street runs through are given up to the town. */
+function takeFields(world, s, st, sim) {
+  s.fields = s.fields.filter((f) => {
+    const hit = st.pts.some(([x, z]) => x > f.x - 1.6 && x < f.x + 4.6 && z > f.z - 1.6 && z < f.z + 4.6);
+    if (hit) unfield(world, sim, f);
+    return !hit;
+  });
+}
+
+/** A field goes back to the wild. */
+function unfield(world, sim, f) {
+  const W = world.width;
+  for (let dz = 0; dz < 3; dz++) {
+    for (let dx = 0; dx < 3; dx++) {
+      const x = f.x + dx;
+      const z = f.z + dz;
+      if (!world.inBounds(x, z)) continue;
+      const i = z * W + x;
+      world.surface[i] &= ~Surface.FIELD;
+      const nat = naturalFlora(world, i, world.biome[i]);
+      if (nat > world.flora[i]) {
+        world.maturity[i] = 0;
+        world.regrow.set(i, nat);
+      }
+    }
+  }
+  sim?.changed(f.x, f.z, f.x + 3, f.z + 3);
+}
+
+/** Where a building's front door opens. */
+export function doorOf(b, out = 0.35) {
+  const r = radiusOf(b) + out;
+  return [b.x + Math.sin(b.rot ?? 0) * r, b.z + Math.cos(b.rot ?? 0) * r];
+}
+
+/** A track from the streets out to a building that stands on its own. */
+function trackTo(world, s, b, sim) {
+  const near = nearestOnStreets((s.streets ?? []).filter((st) => st.kind !== 'track'), b.x, b.z);
+  const from = near && near.d < 30 ? near : { x: s.x, z: s.z };
+  const door = doorOf(b, 0.6);
+  const cells = findRoad(world, door[0], door[1], from.x, from.z, 8000);
+  if (!cells || cells.length < 3) return;
+  const st = { kind: 'track', pts: cellsToPoints(world, cells) };
+  (s.streets ??= []).push(st);
+  paveStreet(world, st, sim, false);
+}
+
+/** A road over the land to the nearest neighbour that has none yet. */
+function roadToNeighbour(world, s, sim) {
+  if ((s.linked?.length ?? 0) >= 2 + Math.max(0, rankOf(s) - 2)) return;
+  const others = world.settlements
+    .filter((o) => o !== s && o.settled && o.tier !== Tier.RUIN && rankOf(o) >= 1 && !(s.linked ?? []).includes(o.id) && (o.linked?.length ?? 0) < 3)
+    .map((o) => ({ o, d: Math.hypot(o.x - s.x, o.z - s.z) }))
+    .filter((e) => e.d < 120)
+    .sort((p, q) => p.d - q.d);
+  for (const { o } of others.slice(0, 2)) {
+    const end = (p, q) => {
+      const near = p.streets?.length ? nearestOnStreets(p.streets.filter((st) => st.kind === 'main'), q.x, q.z) : null;
+      if (near) return [near.x, near.z];
+      const d = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+      return [p.x + ((q.x - p.x) / d) * 3.5, p.z + ((q.z - p.z) / d) * 3.5];
+    };
+    const [ax, az] = end(s, o);
+    const [bx, bz] = end(o, s);
+    const cells = findRoad(world, ax, az, bx, bz, 90000);
+    (s.linked ??= []).push(o.id);
+    (o.linked ??= []).push(s.id);
+    if (!cells) continue;
+    const pts = cellsToPoints(world, cells);
+    const st = { kind: 'track', to: o.id, pts };
+    (s.streets ??= []).push(st);
+    paveStreet(world, st, sim, false);
+    world.record('road', `A road was made from ${s.name} to ${o.name}.`);
+    sim?.emit('chronicle');
+    return;
+  }
 }
 
 /** Wood and stone a building needs. Walls cost by their length. */
@@ -584,10 +1112,24 @@ export class SettlementSystem {
         }
         continue;
       }
+      if (t.stuck === 2 && !t.detour) {
+        // Blocked by water or a cliff: find a way round, over the land.
+        t.detour = true;
+        const cells = findRoad(world, c.x, c.z, t.x, t.z, 6000);
+        if (cells && cells.length > 1) {
+          t.stuck = 0;
+          c.route = cellsToPoints(world, cells).slice(1);
+          c.route.push([t.x, t.z]);
+          [c.tx, c.tz] = c.route.shift();
+          continue;
+        }
+      }
       if (t.stuck > 3) {
         // The way is blocked: give up and try something else.
         c.task = null;
         c.act = null;
+        c.route = null;
+        c.inside = false;
         c.state = 'work';
         c.tx = c.x;
         c.tz = c.z;
@@ -595,6 +1137,7 @@ export class SettlementSystem {
         continue;
       }
       if (c.pause > 0) continue;
+      if (c.route?.length) continue;
       if (t.phase === 'work') {
         this.finishWork(world, sim, c);
         continue;
@@ -608,7 +1151,9 @@ export class SettlementSystem {
           continue;
         }
         t.phase = 'work';
-        c.pause = WORK_DAYS[t.kind] ?? 2;
+        c.pause = (WORK_DAYS[t.kind] ?? 2) * (t.kind === 'home' ? 0.6 + this.rand() * 0.9 : 1);
+        // Home: indoors, out of sight, until they next go out.
+        if (t.kind === 'home') c.inside = true;
         c.act = t.kind === 'play' ? (this.rand() < 0.5 ? 'cheer' : 'idle') : t.kind === 'idle' ? (this.rand() < 0.25 ? 'cheer' : 'idle') : 'work';
         if (t.kind === 'idle' || t.kind === 'play') c.dir = this.rand() * Math.PI * 2;
         else if (t.fx !== undefined) c.dir = Math.atan2(t.fx - c.x, t.fz - c.z);
@@ -631,6 +1176,7 @@ export class SettlementSystem {
     const t = c.task;
     const s = settlementById(world, c.home);
     c.act = null;
+    c.inside = false;
     if (!s) {
       c.task = null;
       return;
@@ -678,7 +1224,11 @@ export class SettlementSystem {
         return;
       case 'build': {
         const b = s.buildings[t.b];
-        if (b && b.built < 1) {
+        if (b?.upgrade) {
+          const u = b.upgrade;
+          u.built = Math.min(1, u.built + (WORK_DAYS.build / Math.max(1, u.work)) * (0.9 + rand() * 0.2));
+          if (u.built >= 1) this.upgraded(world, sim, s, b);
+        } else if (b && b.built < 1) {
           const work = b.work ?? BUILDINGS[b.type].work;
           b.built = Math.min(1, b.built + (WORK_DAYS.build / Math.max(1, work)) * (0.9 + rand() * 0.2));
           if (b.built >= 1) {
@@ -718,17 +1268,21 @@ export class SettlementSystem {
       // Fields in the way are moved.
       const keep = [];
       for (const f of s.fields) {
-        const d = Math.hypot(f.x + 1.5 - b.x, f.z + 1.5 - b.z);
-        if (Math.abs(d - b.ring) < 2.6) this.clearField(world, sim, f);
+        const fx = f.x + 1.5;
+        const fz = f.z + 1.5;
+        const near = b.line ? distToWall(b, fx, fz) < 2.6 : Math.abs(Math.hypot(fx - b.x, fz - b.z) - b.ring) < 2.6;
+        if (near) this.clearField(world, sim, f);
         else keep.push(f);
       }
       s.fields = keep;
     }
-    // Better homes replace worse ones while everyone still has a roof.
-    if (def.grade !== undefined) {
+    // The castle takes the place of the old keep.
+    if (b.type === 'castle') for (const old of s.buildings.filter((o) => o.type === 'keep')) this.removeBuilding(world, sim, s, old);
+    // Better homes replace worse ones while everyone still has a roof. Farmsteads stay.
+    if (def.grade !== undefined && !def.keep) {
       for (let k = 0; k < 2; k++) {
         const worse = s.buildings
-          .filter((o) => o.built >= 1 && BUILDINGS[o.type].grade !== undefined && BUILDINGS[o.type].grade < def.grade)
+          .filter((o) => o.built >= 1 && BUILDINGS[o.type].grade !== undefined && !BUILDINGS[o.type].keep && BUILDINGS[o.type].grade < def.grade)
           .sort((p, q) => BUILDINGS[p.type].grade - BUILDINGS[q.type].grade)[0];
         if (!worse || housing(s) - BUILDINGS[worse.type].homes < s.pop + 1) break;
         this.removeBuilding(world, sim, s, worse);
@@ -738,20 +1292,129 @@ export class SettlementSystem {
     if (rankOf(s) >= 2) this.layRoad(world, sim, s, b);
   }
 
-  /** A path from a building's door to the middle of the settlement. */
+  /** Buildings off the streets (a castle on its hill, a quarry, a mill) get a track to them. */
   layRoad(world, sim, s, b) {
-    if (BUILDINGS[b.type].ring) {
-      // Roads run out through each gate.
-      for (const a of b.gates ?? []) {
-        const r0 = b.ring + 2.5;
-        this.path(world, sim, s, s.x + Math.cos(a) * r0, s.z + Math.sin(a) * r0, s.x, s.z);
-      }
+    if (BUILDINGS[b.type].ring || b.type === 'campfire') return;
+    if (!s.streets?.length) {
+      const [x, z] = doorOf(b);
+      this.path(world, sim, s, x, z, s.x, s.z);
       return;
     }
-    const r = BUILDINGS[b.type].radius + 0.35;
-    const x = b.x + Math.sin(b.rot) * r;
-    const z = b.z + Math.cos(b.rot) * r;
-    this.path(world, sim, s, x, z, s.x, s.z);
+    const near = nearestOnStreets(s.streets, b.x, b.z);
+    if (near && near.d < radiusOf(b) + 2.2) return;
+    trackTo(world, s, b, sim);
+  }
+
+  /** A castle is made greater: a wider curtain wall, more towers. */
+  upgraded(world, sim, s, b) {
+    b.level = b.upgrade.level;
+    b.r = castleRadius(b.level);
+    delete b.upgrade;
+    levelGround(world, b.x, b.z, b.r + 0.2, sim);
+    claimGround(world, b, sim);
+    world.record('building', `The castle at ${s.name} was made greater, fitting a realm of ${s.realmPop ?? s.pop}.`);
+    sim?.emit('chronicle');
+    sim?.emit('settlement', s);
+  }
+
+  /** A castle grows as its realm does, when the stores allow. */
+  growCastle(world, s) {
+    const castle = s.buildings.find((b) => b.type === 'castle' && b.built >= 1);
+    if (!castle || castle.upgrade) return false;
+    const level = castle.level ?? 1;
+    const want = Math.max(1, Math.min(5, 1 + Math.floor((s.realmPop ?? s.pop) / 180)));
+    if (want <= level) return false;
+    const next = level + 1;
+    const cost = { wood: 30 * next, stone: 150 * next };
+    if (s.wood < cost.wood || s.stone < cost.stone) {
+      s.wants = 'castle';
+      s.wantsCost = cost;
+      return true;
+    }
+    s.wood -= cost.wood;
+    s.stone -= cost.stone;
+    castle.upgrade = { level: next, built: 0, work: 150 * next };
+    return true;
+  }
+
+  /** Yearly: a city takes the settlements about it under its rule; vassals of the fallen go free. */
+  realm(world, sim, s) {
+    for (const o of world.settlements) {
+      if (o.liege !== s.id) continue;
+      if (o.tier === Tier.RUIN || rankOf(s) < 4 || rankOf(o) >= rankOf(s)) o.liege = null;
+    }
+    if (rankOf(s) >= 4 && !s.liege) {
+      for (const o of world.settlements) {
+        if (o === s || !o.settled || o.liege || rankOf(o) < 1 || rankOf(o) >= 4) continue;
+        if (dist2(o, s.x, s.z) > 130 * 130) continue;
+        // Each place swears to the nearest power.
+        if (world.settlements.some((p) => p !== s && rankOf(p) >= 4 && !p.liege && dist2(p, o.x, o.z) < dist2(s, o.x, o.z))) continue;
+        o.liege = s.id;
+        world.record('kingdom', `${o.name} swore fealty to ${s.name}.`);
+        sim?.emit('chronicle');
+      }
+    }
+    const vassals = world.settlements.filter((o) => o.liege === s.id);
+    s.vassals = vassals.length;
+    s.realmPop = s.pop + vassals.reduce((n, o) => n + o.pop, 0);
+  }
+
+  /** Monthly: a vassal sends part of what it can spare to its liege. */
+  tribute(world, s) {
+    const liege = settlementById(world, s.liege);
+    if (!liege || liege.tier === Tier.RUIN) {
+      s.liege = null;
+      return;
+    }
+    let paid = 0;
+    const spare = s.food - s.pop * 120;
+    if (spare > 0) {
+      const g = spare * 0.08;
+      s.food -= g;
+      liege.food += g;
+      paid += g;
+    }
+    for (const k of ['wood', 'stone']) {
+      const g = Math.max(0, s[k] - 60) * 0.1;
+      s[k] -= g;
+      liege[k] += g;
+      paid += g;
+    }
+    s.paid = Math.round(paid);
+  }
+
+  /** Everyone gets a roof: people without one move into a house with room, near where they are. */
+  house(world, s, people) {
+    const room = new Map();
+    for (const b of s.buildings) {
+      const n = BUILDINGS[b.type].homes;
+      if (!n || b.built < 1) continue;
+      b.id ??= world.nextId++;
+      room.set(b.id, { b, left: n });
+    }
+    const without = [];
+    for (const c of people) {
+      const r = c.house !== undefined ? room.get(c.house) : null;
+      if (r && r.left > 0) r.left--;
+      else without.push(c);
+    }
+    const free = [...room.values()].filter((r) => r.left > 0);
+    for (const c of without) {
+      let best = null;
+      let bd = Infinity;
+      for (const r of free) {
+        if (r.left <= 0) continue;
+        const d = dist2(r.b, c.x, c.z);
+        if (d < bd) {
+          bd = d;
+          best = r;
+        }
+      }
+      if (best) {
+        best.left--;
+        c.house = best.b.id;
+      } else delete c.house;
+    }
   }
 
   path(world, sim, s, x0, z0, x1, z1) {
@@ -833,18 +1496,26 @@ export class SettlementSystem {
       c.task = null;
       return;
     }
-    const a = this.rand() * Math.PI * 2;
-    const r = 0.9 + this.rand() * 0.9;
-    let x = s.x + Math.cos(a) * r;
-    let z = s.z + Math.sin(a) * r;
+    // Food goes to the granary or a barn, timber and stone to the square.
+    let x = s.x;
+    let z = s.z;
+    const stores = carry?.food ? s.buildings.filter((b) => (b.type === 'storehouse' || b.type === 'barn') && b.built >= 1) : [];
+    if (stores.length) {
+      const b = stores.reduce((p, q) => (dist2(p, c.x, c.z) <= dist2(q, c.x, c.z) ? p : q));
+      [x, z] = doorOf(b, 0.3);
+    } else {
+      const a = this.rand() * Math.PI * 2;
+      const r = 0.9 + this.rand() * 0.9;
+      x = s.x + Math.cos(a) * r;
+      z = s.z + Math.sin(a) * r;
+    }
     if (!walkable(world, x, z)) {
       x = s.x;
       z = s.z;
     }
-    c.task = { kind: c.task?.kind ?? 'idle', phase: 'return', x, z, days: 0 };
-    c.tx = x;
-    c.tz = z;
-    c.state = 'work';
+    const kind = c.task?.kind ?? 'idle';
+    this.send(world, c, kind, x, z);
+    c.task.phase = 'return';
   }
 
   /** Daily: the life of each settlement. */
@@ -872,11 +1543,12 @@ export class SettlementSystem {
         if (here.length) settle(world, sim, s, people);
         else if (!people.length) {
           world.settlements.splice(world.settlements.indexOf(s), 1);
-        } else if (world.day - s.founded > 60) {
+        } else if (world.day - s.founded > 300 || (world.day - s.founded > 60 && !people.some((c) => c.task?.kind === 'move' && !c.task.stuck))) {
+          // Nobody is still on the way.
           // They could not get there: make do wherever the band has reached.
           const cx = people.reduce((a, c) => a + c.x, 0) / people.length;
           const cz = people.reduce((a, c) => a + c.z, 0) / people.length;
-          const site = findHome(world, cx, cz, 8, rand, 10);
+          const site = findHome(world, cx, cz, 10, rand, 28);
           if (site) {
             s.x = site.x;
             s.z = site.z;
@@ -901,7 +1573,9 @@ export class SettlementSystem {
       const kids = people.length - adults.length;
       s.kids = kids;
       const stage = TIERS[s.tier] ?? TIERS.camp;
-      s.radius = stage.radius[0] + Math.sqrt(s.pop) * stage.radius[1];
+      s.radius = Math.max(stage.radius[0] + Math.sqrt(s.pop) * stage.radius[1], builtReach(s) + 2);
+      // Villages and up are planned: streets first (older worlds get theirs now).
+      if (rankOf(s) >= 2 && !s.streets) layoutStreets(world, s, rand, sim, this);
       const count = (t) => s.buildings.reduce((n, b) => n + (b.type === t && b.built >= 1 ? 1 : 0), 0);
 
       // Eat, and keep warm.
@@ -936,7 +1610,7 @@ export class SettlementSystem {
       // Stores only hold so much: food spoils, timber rots, stone is left where it lies.
       // A flock in a pen gives a little every day.
       s.food += count('pen') * 1.6;
-      s.food = Math.min(s.food, Math.max(600, s.pop * 160) + count('storehouse') * 500);
+      s.food = Math.min(s.food, Math.max(600, s.pop * 200) + count('storehouse') * 500 + count('barn') * 400);
       s.wood = Math.min(s.wood, 80 + s.pop * 6 + count('storehouse') * 40);
       s.stone = Math.min(s.stone, stage.stoneCap ? stage.stoneCap + s.pop * 4 : 0);
       s.faith = s.buildings.reduce((n, b) => n + (b.built >= 1 && isTended(world, b) ? BUILDINGS[b.type].faith ?? 0 : 0), 0);
@@ -944,8 +1618,9 @@ export class SettlementSystem {
       const homes = housing(s);
       const foodDays = s.food / Math.max(1, s.pop);
       // Children, when there is food and room.
-      const births = RULES.birth * (count('well') ? 1.15 : 1);
-      if (foodDays > RULES.birthFood * (1 + Math.max(0, rankOf(s)) * 0.6) && s.pop < homes && kids < adults.length * 1.2 && rand() < adults.length * births) {
+      const tavern = s.buildings.some((b) => b.type === 'tavern' && b.built >= 1 && isTended(world, b));
+      const births = RULES.birth * (count('well') || count('fountain') ? 1.15 : 1) * (tavern ? 1.15 : 1);
+      if (foodDays > RULES.birthFood * (1 + Math.max(0, rankOf(s)) * 0.45) && s.pop < homes && kids < adults.length * 1.2 && rand() < adults.length * births) {
         const mother = adults[Math.floor(rand() * adults.length)];
         const child = spawnCreature(world, 'human', mother.x + (rand() - 0.5) * 0.4, mother.z + (rand() - 0.5) * 0.4, rand);
         if (child) {
@@ -963,6 +1638,12 @@ export class SettlementSystem {
       if (stage.fieldsPer) this.tendFields(world, sim, s, rand);
       this.hazards(world, sim, s, rand);
       if (world.day % 30 === 0) this.trade(world, sim, s);
+      // Once a year, at its own time: roads to the neighbours, and who rules whom.
+      const yearly = (world.day + s.id * 37) % DAYS_PER_YEAR === 0;
+      if (yearly) this.realm(world, sim, s);
+      if (rankOf(s) >= 2 && (world.day + s.id * 37) % Math.floor(DAYS_PER_YEAR / 2) === 0) roadToNeighbour(world, s, sim);
+      if (s.liege && (world.day + s.id) % 30 === 0) this.tribute(world, s);
+      if ((world.day + s.id) % 5 === 0) this.house(world, s, people);
       if (s.pop > stage.split && rand() < 0.01) this.split(world, sim, s, adults, rand);
       // Hunger drives families away to try their luck elsewhere; faith keeps some at home.
       else if (s.famine && adults.length >= 6 && rand() < 0.02 / (1 + s.faith * 0.5)) this.split(world, sim, s, adults, rand, true);
@@ -989,9 +1670,17 @@ export class SettlementSystem {
       village: `The hamlet of ${s.name} grew into a village.`,
       town: `${s.name} grew from a village into a market town.`,
       city: `${s.name} became a city, the greatest place in the land.`,
+      kingdom: `${s.name} became the seat of a kingdom, ruling ${s.vassals ?? 0} settlements about it.`,
     }[tier] ?? `The ${was} at ${s.name} grew into a ${now.name.toLowerCase()}.`;
-    world.record('growth', line);
-    if (rankOf(s) === 2) for (const b of s.buildings) if (b.built >= 1 && b.type !== 'campfire') this.layRoad(world, sim, s, b);
+    world.record(tier === 'kingdom' ? 'kingdom' : 'growth', line);
+    const rank = rankOf(s);
+    if (rank === 2 && !s.streets) layoutStreets(world, s, this.rand, sim, this);
+    if (rank === 2) roadToNeighbour(world, s, sim);
+    // Towns cobble the square and main streets; cities their lanes too.
+    if (rank >= 3) {
+      paveSquare(world, s, sim);
+      for (const st of s.streets ?? []) if (st.kind === 'main' || (rank >= 4 && st.kind === 'lane')) paveStreet(world, st, sim, true);
+    }
     sim?.emit('chronicle');
     sim?.emit('settlement', s);
   }
@@ -1000,7 +1689,8 @@ export class SettlementSystem {
   trade(world, sim, s) {
     const market = s.buildings.find((b) => b.type === 'market' && b.built >= 1);
     if (!market || !isTended(world, market)) return;
-    const near = world.settlements.filter((o) => o !== s && o.settled && o.tier !== Tier.RUIN && dist2(o, s.x, s.z) < 90 * 90);
+    const reachTo = s.buildings.some((b) => b.type === 'stable' && b.built >= 1) ? 145 : 90;
+    const near = world.settlements.filter((o) => o !== s && o.settled && o.tier !== Tier.RUIN && dist2(o, s.x, s.z) < reachTo * reachTo);
     if (!near.length) return;
     let traded = 0;
     for (const o of near) {
@@ -1054,14 +1744,15 @@ export class SettlementSystem {
 
   /** Decide what to build next. */
   plan(world, sim, s, homes, rand) {
-    const building = s.buildings.filter((b) => b.built < 1).length;
+    if (rankOf(s) >= 5 && this.growCastle(world, s)) return;
+    const building = s.buildings.filter((b) => b.built < 1 || b.upgrade).length;
     if (building >= 1 + Math.floor(s.pop / 25)) return;
     const type = this.choose(s, homes, rand, world.day);
     if (!type) {
       s.wants = null;
       return;
     }
-    const site = findSite(world, s, type, rand);
+    const site = findSite(world, s, type, rand, sim, this);
     if (!site) {
       s.wants = null;
       s.blocked = { type, day: world.day };
@@ -1077,7 +1768,9 @@ export class SettlementSystem {
     s.stone -= cost.stone;
     s.wants = null;
     s.wantsCost = null;
+    site.id = world.nextId++;
     s.buildings.push(site);
+    if (rankOf(s) >= 2 && !BUILDINGS[type].ring) levelGround(world, site.x, site.z, radiusOf(site) + 0.2, sim);
     claimGround(world, site, sim);
     sim?.emit('settlement', s);
   }
@@ -1132,14 +1825,27 @@ export class SettlementSystem {
 
   /** Villages clear fields nearby, more as they grow. */
   tendFields(world, sim, s, rand) {
-    const want = Math.ceil(s.pop / 6);
+    const want = Math.ceil(s.pop / ((TIERS[s.tier] ?? TIERS.hamlet).fieldsPer || 6));
     if (s.fields.length >= want || world.day % 5) return;
     const W = world.width;
+    // From the village on, fields lie in a patchwork about the farmsteads, a hedge between each.
+    const farms = rankOf(s) >= 2 ? s.buildings.filter((b) => b.type === 'farmhouse' && b.built >= 1) : [];
     for (let k = 0; k < 30; k++) {
-      const a = rand() * Math.PI * 2;
-      const r = s.radius * 0.55 + rand() * 6;
-      const fx = Math.round(s.x + Math.cos(a) * r) - 1;
-      const fz = Math.round(s.z + Math.sin(a) * r) - 1;
+      let fx;
+      let fz;
+      if (farms.length) {
+        const f = farms[Math.floor(rand() * farms.length)];
+        fx = Math.round(f.x) - 1 + (Math.floor(rand() * 7) - 3) * 4;
+        fz = Math.round(f.z) - 1 + (Math.floor(rand() * 7) - 3) * 4;
+        // Out away from the town, not back into it.
+        if (Math.hypot(fx + 1.5 - s.x, fz + 1.5 - s.z) < Math.hypot(f.x - s.x, f.z - s.z) - 2) continue;
+      } else {
+        const a = rand() * Math.PI * 2;
+        const r = s.radius * 0.55 + rand() * 6;
+        fx = Math.round(s.x + Math.cos(a) * r) - 1;
+        fz = Math.round(s.z + Math.sin(a) * r) - 1;
+      }
+      if (!inTerritory(world, s, fx + 1.5, fz + 1.5, 3)) continue;
       let ok = true;
       for (let dz = -1; dz <= 3 && ok; dz++) {
         for (let dx = -1; dx <= 3 && ok; dx++) {
@@ -1151,7 +1857,7 @@ export class SettlementSystem {
           }
           const i = z * W + x;
           const inside = dx >= 0 && dx <= 2 && dz >= 0 && dz <= 2;
-          if (world.surface[i] & (Surface.BUILT | Surface.FIELD | Surface.LAVA)) ok = false;
+          if (world.surface[i] & (Surface.BUILT | Surface.FIELD | Surface.LAVA) || (inside && world.surface[i] & Surface.ROAD)) ok = false;
           else if (inside) {
             const b = world.biome[i];
             if (!(b === Biome.GRASSLAND || b === Biome.FOREST || b === Biome.HILLS || b === Biome.SWAMP)) ok = false;
@@ -1224,30 +1930,15 @@ export class SettlementSystem {
   }
 
   clearField(world, sim, f) {
-    const W = world.width;
-    for (let dz = 0; dz < 3; dz++) {
-      for (let dx = 0; dx < 3; dx++) {
-        const x = f.x + dx;
-        const z = f.z + dz;
-        if (!world.inBounds(x, z)) continue;
-        const i = z * W + x;
-        world.surface[i] &= ~Surface.FIELD;
-        const nat = naturalFlora(world, i, world.biome[i]);
-        if (nat > world.flora[i]) {
-          world.maturity[i] = 0;
-          world.regrow.set(i, nat);
-        }
-      }
-    }
-    sim?.changed(f.x, f.z, f.x + 3, f.z + 3);
+    unfield(world, sim, f);
   }
 
   /** A crowded settlement sends a band off to start again elsewhere. */
   split(world, sim, s, adults, rand, hungry = false) {
     if (adults.length < (hungry ? 6 : 10)) return;
     const a = rand() * Math.PI * 2;
-    const d = 22 + rand() * 18;
-    const site = findHome(world, s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, 12, rand);
+    const d = 48 + rand() * 32;
+    const site = findHome(world, s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, 14, rand);
     if (!site) return;
     const n = Math.min(adults.length - (hungry ? 3 : 4), 4 + Math.floor(rand() * 4));
     const band = adults.filter((c) => c.id !== s.leader).sort(() => rand() - 0.5).slice(0, n);
@@ -1267,6 +1958,8 @@ export class SettlementSystem {
 
   abandon(world, sim, s) {
     const was = TIERS[s.tier] ?? TIERS.camp;
+    for (const o of world.settlements) if (o.liege === s.id) o.liege = null;
+    s.liege = null;
     s.was = s.tier;
     s.tier = Tier.RUIN;
     s.ruined = world.day;
@@ -1303,28 +1996,42 @@ export class SettlementSystem {
   /** Send someone walking somewhere. */
   send(world, c, kind, x, z, extra = {}) {
     c.task = { kind, phase: 'go', x, z, days: 0, ...extra };
-    c.tx = x;
-    c.tz = z;
     c.state = 'work';
     c.pause = 0;
     c.act = null;
+    c.inside = false;
+    // In a planned place, people keep to the streets.
+    const s = settlementById(world, c.home);
+    const route = s && rankOf(s) >= 2 ? routeThrough(s, c.x, c.z, x, z) : null;
+    if (route?.length > 1) {
+      [c.tx, c.tz] = route.shift();
+      c.route = route;
+    } else {
+      c.route = null;
+      c.tx = x;
+      c.tz = z;
+    }
   }
 
   /** Choose today's job for one person. */
   assign(world, s, c, rand) {
     const range = (TIERS[s.tier] ?? TIERS.camp).range;
+    const house = c.house !== undefined ? s.buildings.find((b) => b.id === c.house && b.built >= 1) : null;
     if (!isAdult(c)) {
+      // Children play about their own door or in the square, and go home in between.
+      if (house && rand() < 0.35) return this.goIn(world, c, house);
+      const base = house && rand() < 0.5 ? house : null;
       const a = rand() * Math.PI * 2;
-      const r = 0.8 + rand() * 2.5;
-      const x = s.x + Math.cos(a) * r;
-      const z = s.z + Math.sin(a) * r;
+      const r = base ? radiusOf(base) + 0.6 + rand() * 1.4 : 0.8 + rand() * 2.5;
+      const x = (base ?? s).x + Math.cos(a) * r;
+      const z = (base ?? s).z + Math.sin(a) * r;
       if (walkable(world, x, z)) this.send(world, c, 'play', x, z);
       else c.pause = 1;
       return;
     }
     const foodDays = s.food / Math.max(1, s.pop);
     const open = [];
-    s.buildings.forEach((b, k) => b.built < 1 && open.push(k));
+    s.buildings.forEach((b, k) => (b.built < 1 || b.upgrade) && open.push(k));
     const site = open.length ? open[Math.floor(rand() * open.length)] : -1;
     const def = s.wants ? BUILDINGS[s.wants] : null;
     // Workshops that nobody has worked in lately.
@@ -1355,7 +2062,23 @@ export class SettlementSystem {
     if (job === 'build') {
       const b = s.buildings[site];
       const a = rand() * Math.PI * 2;
-      if (BUILDINGS[b.type].ring) {
+      if (b.line) {
+        // Walls go up all the way round: work at some stretch of them, on the inside.
+        const N = b.line.length;
+        for (let k = 0; k < 6; k++) {
+          const j = Math.floor(rand() * N);
+          if (b.skip?.[j]) continue;
+          const [ax, az] = b.line[j];
+          const [bx, bz] = b.line[(j + 1) % N];
+          const t = rand();
+          const fx = ax + (bx - ax) * t;
+          const fz = az + (bz - az) * t;
+          const d = Math.hypot(fx - s.x, fz - s.z) || 1;
+          const x = fx + ((s.x - fx) / d) * 0.8;
+          const z = fz + ((s.z - fz) / d) * 0.8;
+          if (walkable(world, x, z)) return this.send(world, c, 'build', x, z, { b: site, fx, fz });
+        }
+      } else if (BUILDINGS[b.type].ring) {
         // Walls go up all the way round: work at some point along them.
         const fx = b.x + Math.cos(a) * b.ring;
         const fz = b.z + Math.sin(a) * b.ring;
@@ -1363,7 +2086,7 @@ export class SettlementSystem {
         const z = b.z + Math.sin(a) * (b.ring - 0.7);
         if (walkable(world, x, z)) return this.send(world, c, 'build', x, z, { b: site, fx, fz });
       } else {
-        const rr = BUILDINGS[b.type].radius + 0.25;
+        const rr = radiusOf(b) + 0.25;
         const x = b.x + Math.cos(a) * rr;
         const z = b.z + Math.sin(a) * rr;
         if (walkable(world, x, z)) return this.send(world, c, 'build', x, z, { b: site, fx: b.x, fz: b.z });
@@ -1372,22 +2095,43 @@ export class SettlementSystem {
     }
     if (job === 'tend' && idle.length) {
       const b = idle.reduce((p, q) => ((p.tended ?? -1e9) <= (q.tended ?? -1e9) ? p : q));
-      const r = BUILDINGS[b.type].radius + 0.3;
-      const x = b.x + Math.sin(b.rot) * r + (rand() - 0.5) * 0.4;
-      const z = b.z + Math.cos(b.rot) * r + (rand() - 0.5) * 0.4;
+      const [dx, dz] = doorOf(b, 0.3);
+      const x = dx + (rand() - 0.5) * 0.4;
+      const z = dz + (rand() - 0.5) * 0.4;
       if (walkable(world, x, z)) return this.send(world, c, 'tend', x, z, { what: b.type, fx: b.x, fz: b.z });
       b.tended = world.day;
     }
     if (job === 'food' && this.findFood(world, s, c, range, rand)) return;
     if (job === 'wood' && this.findWork(world, s, c, 'wood', range, rand)) return;
     if (job === 'stone' && this.findWork(world, s, c, 'stone', range + 10, rand)) return;
-    // Rest about the hearth.
+    // Time off: a visit to the tavern, the market, the chapel or the well; the old sit in the square; most go home.
+    const elder = c.age > RULES.elderAge;
+    const haunts = s.buildings.filter((b) => b.built >= 1 && VISIT_WORDS[b.type]);
+    if (haunts.length && rand() < (elder ? 0.45 : 0.3)) {
+      const b = haunts[Math.floor(rand() * haunts.length)];
+      const [dx, dz] = BUILDINGS[b.type].zone === 'square' ? [b.x + (rand() - 0.5) * 3, b.z + (rand() - 0.5) * 3] : doorOf(b, 0.5 + rand() * 0.8);
+      const x = dx + (rand() - 0.5) * 0.8;
+      const z = dz + (rand() - 0.5) * 0.8;
+      if (walkable(world, x, z) && !covers(b, x, z)) return this.send(world, c, 'visit', x, z, { what: b.type, fx: b.x, fz: b.z });
+    }
+    if (house && !(elder && rand() < 0.4)) return this.goIn(world, c, house);
+    // No roof of their own yet, or old and sitting out: about the hearth or the square.
     const a = rand() * Math.PI * 2;
     const rr = 0.9 + rand() * (1.5 + Math.sqrt(s.pop) * 0.5);
     const x = s.x + Math.cos(a) * rr;
     const z = s.z + Math.sin(a) * rr;
     if (walkable(world, x, z)) this.send(world, c, 'idle', x, z);
     else c.pause = 1;
+  }
+
+  /** Home, through the front door. */
+  goIn(world, c, house) {
+    const [x, z] = doorOf(house, 0.15);
+    if (!walkable(world, x, z)) {
+      c.pause = 1;
+      return;
+    }
+    this.send(world, c, 'home', x, z, { fx: house.x, fz: house.z });
   }
 
   findFood(world, s, c, range, rand) {
@@ -1461,9 +2205,9 @@ export class SettlementSystem {
       // Near work beats far work; woodcutters clear the land around home first.
       score /= 1 + r * (kind === 'wood' ? 0.14 : 0.04);
       if (score > bestScore) {
-        // Stand on dry ground beside the work.
+        // Stand on dry ground beside the work, somewhere one can walk to.
         const spot = this.standBy(world, x, z, s);
-        if (!spot) continue;
+        if (!spot || !clearLine(world, s.x, s.z, spot.x, spot.z)) continue;
         bestScore = score;
         best = { job, x: spot.x, z: spot.z, fx: x, fz: z, quality: score * 1.1 };
       }
@@ -1487,3 +2231,4 @@ export class SettlementSystem {
     return null;
   }
 }
+

@@ -32,12 +32,24 @@ The world is drawn to look real rather than painted:
 - **Trees and rocks:** oaks, ashes, pines, twisted swamp trees, dead trees and bushes grown with ez-tree, with photo bark and leaves; boulders from photo scans. Further out, each tree is a card drawn from its own model, so the forest reads the same at every distance, and the cards cast tree-shaped shadows.
 - **Buildings:** houses assembled from the Medieval Village kit, with normal maps and open shutters; tents, roundhouses, granaries, pens, standing stones, wells, smithies, windmills, markets, chapels, temples, keeps, palisades and stone walls made in code and dressed in photo textures (thatch, daub, bark, planks, stone, slate, cobbles, hide).
 
+### Towns and kingdoms (latest)
+
+- **Planned towns:** from the village on, a settlement lays out a square and main streets heading toward its neighbours and open land, bending round steep ground; lanes branch off as it grows. Houses stand on plots along the streets with their doors on the street, and builders level each plot on a slope. Civic buildings take the square and the main street, workshops the main streets, farmsteads the edge with a patchwork of fields around them, and camps for timber, stone and fish go out where those are found. Towns cobble their square and main streets; cities their lanes too.
+- **Roads between places:** tracks are found over the easiest ground to the nearest neighbours.
+- **Walls that make sense:** palisades and stone walls follow the edge of the built-up land, step around steep faces, leave gaps where cliffs or water already guard the town, open in gates where streets leave, and keep to the settlement's own ground, so neighbouring towns' walls never meet.
+- **A sixth stage, the kingdom:** a city takes the settlements within reach as vassals, who send it tribute. With 170 people, two vassals, a keep, stone walls and a great temple it becomes a kingdom, and raises a castle around its keep that grows through five sizes as the realm grows.
+- **More buildings:** farmsteads, barns, bakeries, taverns, woodcutters' camps, quarries, fishing huts with jetties, stables, churchyards and fountains, each with an effect.
+- **People with lives:** everyone has a house; they go home to rest and are out of sight indoors, children play at their door or in the square, the old sit in the square, people drop in at the tavern, market, chapel or well, harvests go to the granary or barn, and in a town people keep to the streets. A walker blocked by water finds a way round.
+- **Room to grow:** larger maps (384 to 1024 cells), daughter settlements founded 50 to 80 cells away, and much larger towns.
+- **Quieter news:** the chronicle's headlines appear in a short feed at the side of the screen instead of the middle.
+- **Fire and rain:** grass fires race and burn out in a day; forest fires creep and smoulder; wind, slope, season and rain decide how fire moves, and roads, water and wet ground stop it. Storms are towering, dark-based clouds that drift with the wind and trail veils of rain.
+
 ### Phase 3 adds
 
 - **Tribes form on their own:** people placed near each other make camp around a campfire, under a name of their own. Wanderers who come near a settlement join it.
 - **Work you can watch:** people gather berries and roots, fish from the shore, hunt deer and sheep, fell trees, quarry stone, work the fields, build, and carry what they get home. Children play by the fire; the old rest. Hover anyone to see their home and what they are doing.
 - **Growth by simple rules:** food, timber, stone and housing decide everything. Children are born when there is food to spare and room to live. Woodcutters clear the land around home first, and felled forest grows back.
-- **Five stages of a settlement,** each needing people, stores and certain buildings to reach:
+- **Five stages of a settlement** (now six; see above), each needing people, stores and certain buildings to reach:
 
   | Stage | Age | Needs | Builds |
   |---|---|---|---|
@@ -67,7 +79,7 @@ The world is drawn to look real rather than painted:
 
 ### Phase 1 includes
 
-- **World creation:** random from a seed, seed plus sliders (land, mountains, climate), or a blank ocean. Four sizes from 256 to 768 cells across.
+- **World creation:** random from a seed, seed plus sliders (land, mountains, climate), or a blank ocean. Four sizes from 384 to 1024 cells across.
 - **Flat map ringed by ocean** with the six biome families: grassland and forest, mountains and hills, desert and badlands, snow/tundra/ice, swamp, and volcanoes with lava. Inland lakes are told apart from the open sea.
 - **Look:** real sun shadows, eroded terrain with baked ambient occlusion, soft biome blends, water, sky and drifting clouds (now drawn realistically; see above).
 - **Plants:** tree, rock, grass and flower models close to the camera (swaying in the wind, grass tinted by the ground under it), lighter cards further out.
