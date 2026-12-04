@@ -128,7 +128,7 @@ kbd { font: 600 12px var(--sans); background: rgba(255, 255, 255, 0.08); border:
 #legend span { display: flex; align-items: center; gap: 7px; color: var(--ink-dim); }
 #legend i { width: 12px; height: 12px; border-radius: 2px; border: 1px solid rgba(0,0,0,0.4); display: inline-block; }
 
-#inspect { position: absolute; left: 12px; bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 11px 14px; min-width: 220px; pointer-events: none; }
+#inspect { position: absolute; left: 12px; bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 11px 14px; min-width: 220px; max-width: 340px; pointer-events: none; }
 #inspect h3 { font: 600 16px var(--serif); letter-spacing: 0.05em; margin: 0 0 6px; color: var(--gold-hi); }
 #inspect dl { display: grid; grid-template-columns: auto auto; gap: 3px 16px; margin: 0; font-size: 14px; }
 #inspect dt { color: var(--ink-faint); }

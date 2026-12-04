@@ -7,7 +7,7 @@ import { SPEEDS, describeDate } from '../sim/simulation.js';
 import { BIOMES, METRES_PER_UNIT, tempToCelsius } from '../sim/biomes.js';
 import { Surface } from '../sim/world.js';
 import { SPECIES, populationCounts } from '../sim/life.js';
-import { BUILDINGS, Tier, buildingAt, settlementAt, settlementById, describeTask, housing } from '../sim/settlements.js';
+import { BUILDINGS, TIERS, Tier, buildingAt, settlementAt, settlementById, describeTask, housing, growthNeeds, isTended } from '../sim/settlements.js';
 import { DAYS_PER_YEAR } from '../sim/simulation.js';
 
 const SPEED_ICONS = ['❚❚', '▶', '▶▶', '▶▶▶'];
@@ -152,23 +152,31 @@ export class Hud {
     const def = BUILDINGS[b.type];
     const ruin = s.tier === Tier.RUIN;
     const w = this.view.world;
-    const kind = ruin ? 'Ruins' : s.tier === Tier.VILLAGE ? 'Village' : 'Camp';
-    const rows = [[ruin ? 'Ruin of' : 'Part of', `${s.name} (${kind.toLowerCase()})`]];
+    const stage = TIERS[s.tier];
+    const kind = ruin ? `ruined ${(TIERS[s.was]?.name ?? 'camp').toLowerCase()}` : stage.name.toLowerCase();
+    const rows = [[ruin ? 'Ruin of' : 'Part of', `${s.name} (${kind})`]];
+    if (!ruin) rows.push(['Age', stage.era]);
     if (b.built < 1) rows.push(['Building', `${Math.round(b.built * 100)}% done`]);
     else if (b.burning) rows.push(['Fire', 'Burning!']);
+    else if (!ruin && def.staff) rows.push(['In use', isTended(w, b) ? 'Yes' : 'Idle: nobody working here']);
+    if (!ruin && def.about) rows.push(['Does', def.about]);
     if (ruin) {
       rows.push(['Abandoned', `Year ${Math.floor(s.ruined / DAYS_PER_YEAR) + 1}`]);
       rows.push(['Once home to', `${s.peak} people`]);
     } else {
       const chief = w.creatures.find((c) => c.id === s.leader);
       rows.push(['People', `${s.pop} of ${housing(s)} homes`]);
-      if (chief) rows.push([s.tier === Tier.VILLAGE ? 'Chief' : 'Elder', chief.name]);
+      if (chief) rows.push([stage.title, chief.name]);
       const days = s.food / Math.max(1, s.pop);
       rows.push(['Food', s.famine ? 'None: famine' : days > 300 ? 'Plenty' : days > 90 ? 'Enough' : days > 30 ? 'Running low' : 'Almost gone']);
       rows.push(['Wood', String(Math.floor(s.wood))]);
-      if (s.tier === Tier.VILLAGE) rows.push(['Stone', String(Math.floor(s.stone))]);
+      if (stage.stoneCap) rows.push(['Stone', String(Math.floor(s.stone))]);
       if (s.fields.length) rows.push(['Fields', String(s.fields.length)]);
+      if (s.faith) rows.push(['Faith', s.faith >= 6 ? 'Devout' : s.faith >= 3 ? 'Strong' : 'Some']);
+      if (s.traded) rows.push(['Trade', `${s.traded} goods last month`]);
       if (s.wants && BUILDINGS[s.wants]) rows.push(['Saving for', BUILDINGS[s.wants].name.toLowerCase()]);
+      const next = growthNeeds(s);
+      if (next) rows.push([`To become a ${TIERS[next.tier].name.toLowerCase()}`, next.missing.length ? `needs ${next.missing.join(', ')}` : 'ready']);
     }
     rows.push(['Founded', `Year ${Math.floor(s.founded / DAYS_PER_YEAR) + 1}`]);
     const title = def.name;
@@ -210,7 +218,7 @@ export class Hud {
       if (near.species === 'human') {
         const home = near.home ? settlementById(w, near.home) : null;
         rows.splice(1, 0, ['Home', home ? home.name : 'None, wandering']);
-        if (home && home.leader === near.id) rows.splice(2, 0, ['Rank', home.tier === Tier.VILLAGE ? 'Chief' : 'Elder']);
+        if (home && home.leader === near.id) rows.splice(2, 0, ['Rank', TIERS[home.tier]?.title ?? 'Elder']);
       }
       if (sp.hunter) rows.push(['Hunger', near.hunger > 40 ? 'Starving' : near.hunger > 12 ? 'Hungry' : 'Fed']);
       const title = near.name ?? sp.name;

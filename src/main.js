@@ -248,7 +248,7 @@ function onChronicle() {
   const list = game.world.chronicle;
   for (let k = Math.max(game.chronicleSeen ?? 0, list.length - 3); k < list.length; k++) {
     const e = list[k];
-    if (['settlement', 'village', 'famine', 'ruin', 'disaster', 'leader'].includes(e.kind)) toast(e.text, { ms: 5000 });
+    if (['settlement', 'village', 'growth', 'famine', 'ruin', 'disaster', 'leader'].includes(e.kind)) toast(e.text, { ms: 5000 });
   }
   game.chronicleSeen = list.length;
 }

@@ -1,20 +1,24 @@
-// Camps and villages on the land: hide tents around a campfire, then timber
-// and stone houses from the Medieval Village kit (see CREDITS.md). Houses
-// rise wall by wall as they are built; abandoned ones stand roofless and
-// broken. Far away, simple blocks stand in for them. Names float
-// over each settlement, and chimneys smoke.
+// Settlements on the land, from camps to cities: tents, roundhouses, granaries,
+// standing stones, wells, workshops, palisades and stone walls made in code
+// (structures.js), and timber and stone houses from the Medieval Village kit
+// (see CREDITS.md). Buildings rise wall by wall as they are built; abandoned
+// ones stand roofless and broken. Far away, simple blocks stand in for the
+// kit houses. Names float over each settlement, chimneys smoke and windmill
+// sails turn.
 import * as THREE from 'three';
 import { assetUrl } from '../build.js';
 import { loadEmbeddedGltf } from './embedded.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { litMaterial } from './materials.js';
-import { BUILDINGS, Tier, bannerOf } from '../sim/settlements.js';
+import { BUILDINGS, Tier, TIERS, bannerOf, rankOf } from '../sim/settlements.js';
+import { buildStructures, loadStructureTextures, MILL_HUB } from './structures.js';
+import { sharedUniforms } from './shaders.js';
 import { hash2 } from '../sim/rng.js';
 
 /** Kit metres to world units: people are 0.62 tall, about 1.8 m. */
 const KIT_SCALE = 0.345;
 /** Chimney tops in kit metres, for smoke. */
-const CHIMNEYS = { cottage: [1.05, 6.1, -0.9], longhouse: [-1.05, 6.0, -1.6], townhouse: [1.05, 8.9, 1.6], hall: [1.6, 6.6, -2.2] };
+const CHIMNEYS = { cottage: [1.05, 6.1, -0.9], longhouse: [-1.05, 6.0, -1.6], townhouse: [1.05, 8.9, 1.6], hall: [1.6, 6.6, -2.2], roundhouse: [0, 5.2, 0], smithy: [1.2, 6.5, -1.65], tallhouse: [1.05, 12.3, -0.9], guildhall: [2.2, 9.7, -2.6] };
 /** Footprints in kit metres [width, depth, wall height, roof height] for far stand-ins. */
 const BLOCKS = {
   cottage: [4, 4, 3.1, 3.7, 0],
@@ -22,7 +26,13 @@ const BLOCKS = {
   longhouse: [4, 6, 3.1, 3.7, 0],
   townhouse: [4, 6, 6.2, 3.7, 1],
   hall: [6, 8, 3.1, 4.9, 1],
+  tallhouse: [4, 4, 9.3, 3.7, 0],
+  guildhall: [6, 8, 6.2, 4.9, 1],
 };
+/** Small things not worth drawing from far away. */
+const NEAR_ONLY = new Set(['rack', 'well', 'pen', 'tent']);
+/** Metres of wall a piece covers along the ring. */
+const RUN = 2.9;
 const NEAR = 150;
 const FAR = 520;
 
@@ -103,10 +113,13 @@ function materialsFor(src) {
   const glass = /Glass/i.test(src.name);
   const params = {
     map: glass ? null : src.map ?? null,
+    normalMap: glass ? null : src.normalMap ?? null,
+    roughness: glass ? 0.15 : 0.85,
+    metalness: glass ? 0.3 : 0,
     color: glass ? new THREE.Color(0.13, 0.16, 0.22) : src.color.clone().multiplyScalar(1.08),
     side: THREE.DoubleSide,
   };
-  const opts = { brushScale: 1.4, grain: 0.05 };
+  const opts = { brushScale: 1.4, grain: 0.03 };
   const material = litMaterial(params, { ...opts, key: `bld:${src.name}` });
   const clipped = litMaterial(params, { ...opts, key: `bld-clip:${src.name}`, extra: clipPatch });
   return { material, clipped };
@@ -300,16 +313,15 @@ export class SettlementView {
     this.lumber = new Batch(lumberGeometry(), simple);
     this.blocks = {};
     for (const [k, b] of Object.entries(BLOCKS)) this.blocks[k] = new Batch(blockGeometry(b), simple);
-    /** Per kit model: { full: [Batch], clipped: [Batch] }. */
+    /** Per model (kit house or one made in code): { height, full: [Batch], clipped: [Batch] }. */
     this.kit = {};
+    this.mills = [];
     this.labels = new Map();
     this.labelRoot = document.createElement('div');
     this.labelRoot.id = 'labels';
     view.canvas.after(this.labelRoot);
-    loadBuildingModels().then((m) => {
-      if (!m) return;
-      this.models = m;
-      for (const [name, model] of Object.entries(m)) {
+    const adopt = (models) => {
+      for (const [name, model] of Object.entries(models)) {
         this.kit[name] = {
           height: model.height,
           full: model.parts.map((p) => new Batch(p.geometry, p.material)),
@@ -317,7 +329,14 @@ export class SettlementView {
         };
       }
       this.dirty = true;
+    };
+    loadBuildingModels().then((m) => {
+      if (!m) return;
+      this.models = m;
+      adopt(m);
     });
+    // Models made in code work without their textures too, in plain colours.
+    loadStructureTextures().then((tex) => adopt(buildStructures(tex, clipPatch)));
   }
 
   setShadows(on) {
@@ -339,69 +358,145 @@ export class SettlementView {
     return lo;
   }
 
+  allBatches() {
+    const all = [this.tents, this.hearths, this.lumber, ...Object.values(this.blocks)];
+    for (const k of Object.values(this.kit)) all.push(...k.full, ...k.clipped);
+    return all;
+  }
+
+  /** Jobs for one model: whole, or clipped while building or in ruins. */
+  modelJobs(jobs, kit, b, y, ruin, extra = {}) {
+    if (b.built >= 1 && !ruin) {
+      for (const p of kit.full) jobs.push([p, b, y, KIT_SCALE, false, null, extra.matrix]);
+      return;
+    }
+    const clip = ruin
+      ? [kit.height * (0.38 + hash2(Math.round(b.x * 7), Math.round(b.z * 7), 9) * 0.2), 2.6]
+      : [Math.max(0.05, b.built) * (kit.height + 0.5), b.built < 0.98 ? 0.35 : 0];
+    for (const p of kit.clipped) jobs.push([p, b, y, KIT_SCALE, ruin, clip, extra.matrix]);
+  }
+
+  /** A wall around a settlement: runs of palisade or stone, gates, and towers. */
+  ringJobs(jobs, b, ruin, cam) {
+    const stone = b.type === 'walls';
+    const run = this.kit[stone ? 'wallRun' : 'palisadeRun'];
+    const gate = this.kit[stone ? 'gatehouse' : 'palisadeGate'];
+    const tower = stone ? this.kit.wallTower : null;
+    if (!run || !gate) return;
+    const world = this.world;
+    const R = b.ring;
+    const unit = RUN * KIT_SCALE;
+    const n = Math.max(8, Math.round((Math.PI * 2 * R) / unit));
+    const chord = 2 * R * Math.sin(Math.PI / n);
+    const gates = b.gates ?? [];
+    const gateHalf = (stone ? 2.3 : 1.4) / R;
+    const towerHalf = 0.9 / R;
+    const angDiff = (a, c) => Math.abs(Math.atan2(Math.sin(a - c), Math.cos(a - c)));
+    // Towers spaced round the ring, away from the gates.
+    const towers = [];
+    if (tower) {
+      const every = Math.max(5, Math.round(n / Math.max(4, Math.round(n / 9))));
+      for (let k = 0; k < n; k += every) {
+        const a = ((k + 0.5) / n) * Math.PI * 2;
+        if (gates.every((g) => angDiff(a, g) > gateHalf + towerHalf * 2)) towers.push(a);
+      }
+    }
+    const place = (kit, a, scaleX = 1) => {
+      const x = b.x + Math.cos(a) * R;
+      const z = b.z + Math.sin(a) * R;
+      if (!world.inBounds(Math.round(x), Math.round(z)) || world.height[Math.round(z) * world.width + Math.round(x)] <= 0.05) return;
+      if ((x - cam.x) ** 2 + (z - cam.z) ** 2 > FAR * FAR) return;
+      const y = this.groundUnder(x, z, 0.4) - 0.05;
+      const m = new THREE.Matrix4().makeBasis(
+        _v.set(Math.sin(a), 0, -Math.cos(a)),
+        _up,
+        new THREE.Vector3(Math.cos(a), 0, Math.sin(a)),
+      );
+      m.scale(_s.set(KIT_SCALE * scaleX, KIT_SCALE, KIT_SCALE));
+      m.setPosition(x, y, z);
+      this.modelJobs(jobs, kit, { x, z, built: b.built }, y, ruin, { matrix: m });
+    };
+    for (let k = 0; k < n; k++) {
+      const a = ((k + 0.5) / n) * Math.PI * 2;
+      if (gates.some((g) => angDiff(a, g) < gateHalf)) continue;
+      if (towers.some((t) => angDiff(a, t) < towerHalf)) continue;
+      place(run, a, chord / unit);
+    }
+    for (const g of gates) place(gate, g);
+    for (const t of towers) place(tower, t);
+  }
+
   rebuild() {
     const world = this.world;
     const cam = this.view.camera.position;
-    const all = [this.tents, this.hearths, this.lumber, ...Object.values(this.blocks)];
-    for (const k of Object.values(this.kit)) all.push(...k.full, ...k.clipped);
+    const all = this.allBatches();
     // Count first, so each batch is large enough.
     const want = new Map(all.map((b) => [b, 0]));
     const jobs = [];
     const hearthFires = [];
     const chimneys = [];
+    this.mills = [];
     for (const s of world.settlements) {
       const ruin = s.tier === Tier.RUIN;
       for (const b of s.buildings) {
+        const def = BUILDINGS[b.type];
+        if (!def) continue;
+        if (def.ring) {
+          this.ringJobs(jobs, b, ruin, cam);
+          continue;
+        }
         const d2 = (b.x - cam.x) ** 2 + (b.z - cam.z) ** 2;
         if (d2 > FAR * FAR) continue;
-        const def = BUILDINGS[b.type];
+        const near = d2 < NEAR * NEAR;
         const y = this.groundUnder(b.x, b.z, def.radius * 0.75) - 0.04;
         if (b.type === 'campfire') {
           jobs.push([this.hearths, b, y, 1]);
           if (!ruin && d2 < NEAR * NEAR * 2) hearthFires.push({ x: b.x, y: y + 0.05, z: b.z, size: 1 });
           continue;
         }
-        if (b.type === 'tent') {
+        const kit = this.kit[b.type];
+        if (b.type === 'tent' && !kit) {
           if (b.built >= 1 || b.built > 0.3) jobs.push([this.tents, b, y, Math.min(1, 0.4 + b.built * 0.6)]);
           if (b.built < 1) jobs.push([this.lumber, { ...b, x: b.x + 0.55, rot: b.rot + 1 }, y, 1]);
           continue;
         }
-        const kit = this.kit[b.type];
-        const near = d2 < NEAR * NEAR;
-        if (!kit || !near) {
-          if (b.built >= 1 || ruin) jobs.push([this.blocks[b.type], b, y, KIT_SCALE, ruin]);
+        if (!near && NEAR_ONLY.has(b.type)) continue;
+        if (!kit || (!near && this.blocks[b.type])) {
+          if ((b.built >= 1 || ruin) && this.blocks[b.type]) jobs.push([this.blocks[b.type], b, y, KIT_SCALE, ruin]);
           continue;
         }
+        this.modelJobs(jobs, kit, b, y, ruin);
         if (b.built >= 1 && !ruin) {
-          for (const p of kit.full) jobs.push([p, b, y, KIT_SCALE]);
           const top = CHIMNEYS[b.type];
           if (top && d2 < 120 * 120) {
             _v.set(top[0], top[1], top[2]).multiplyScalar(KIT_SCALE).applyAxisAngle(_up, b.rot);
             chimneys.push({ x: b.x + _v.x, y: y + _v.y, z: b.z + _v.z, seed: hash2(Math.round(b.x * 10), Math.round(b.z * 10), 5) });
           }
-        } else {
-          // Rising walls, or broken ones.
-          const clip = ruin
-            ? [kit.height * (0.38 + hash2(Math.round(b.x * 7), Math.round(b.z * 7), 9) * 0.2), 2.6]
-            : [Math.max(0.05, b.built) * (kit.height + 0.5), b.built < 0.98 ? 0.35 : 0];
-          for (const p of kit.clipped) jobs.push([p, b, y, KIT_SCALE, ruin, clip]);
-          if (!ruin) {
-            const r = BUILDINGS[b.type].radius + 0.45;
-            jobs.push([this.lumber, { x: b.x + Math.cos(b.rot + 2.2) * r, z: b.z + Math.sin(b.rot + 2.2) * r, rot: b.rot }, y, 1]);
+          if (b.type === 'smithy' && d2 < NEAR * NEAR && this.isWorked(b)) {
+            _v.set(1.0, 1.0, -0.8).multiplyScalar(KIT_SCALE).applyAxisAngle(_up, b.rot);
+            hearthFires.push({ x: b.x + _v.x, y: y + _v.y, z: b.z + _v.z, size: 0.45 });
           }
+          if (b.type === 'mill' && this.kit.millSails) this.mills.push({ x: b.x, y, z: b.z, rot: b.rot, seed: hash2(Math.round(b.x), Math.round(b.z), 3) });
+        } else if (!ruin && b.built < 1 && near) {
+          const r = def.radius + 0.45;
+          jobs.push([this.lumber, { x: b.x + Math.cos(b.rot + 2.2) * r, z: b.z + Math.sin(b.rot + 2.2) * r, rot: b.rot }, y, 1]);
         }
       }
     }
+    if (this.kit.millSails) for (const p of this.kit.millSails.full) want.set(p, this.mills.length);
     for (const [batch] of jobs) want.set(batch, want.get(batch) + 1);
     for (const [batch, n] of want) {
       if (n) batch.ensure(this.scene, n);
       batch.begin();
     }
-    for (const [batch, b, y, scale, ruin, clip] of jobs) {
-      _q.setFromAxisAngle(_up, b.rot ?? 0);
-      _p.set(b.x, y, b.z);
-      _s.setScalar(scale);
-      _m.compose(_p, _q, _s);
+    for (const [batch, b, y, scale, ruin, clip, matrix] of jobs) {
+      if (matrix) _m.copy(matrix);
+      else {
+        _q.setFromAxisAngle(_up, b.rot ?? 0);
+        _p.set(b.x, y, b.z);
+        _s.setScalar(scale);
+        _m.compose(_p, _q, _s);
+      }
       _c.copy(ruin ? RUIN : WHITE);
       if (ruin) _c.multiplyScalar(0.85 + hash2(Math.round(b.x * 3), Math.round(b.z * 3), 2) * 0.2);
       batch.push(_m, clip, _c);
@@ -410,8 +505,40 @@ export class SettlementView {
       b.end();
       if (b.mesh) b.mesh.castShadow = this.shadows && b.shadows;
     }
+    this.turnSails();
     this.view.effects.fire.hearths = hearthFires;
     this.view.effects.fire.chimneys = chimneys;
+  }
+
+  /** Is a workshop in use? */
+  isWorked(b) {
+    return b.tended !== undefined && this.world.day - b.tended < 16;
+  }
+
+  /** Windmill sails turn with the wind. */
+  turnSails() {
+    const sails = this.kit.millSails;
+    if (!sails || !this.mills.length) {
+      if (sails) for (const p of sails.full) p.mesh && (p.mesh.count = 0);
+      return;
+    }
+    const t = sharedUniforms.uTime.value;
+    for (const p of sails.full) {
+      if (!p.mesh) p.ensure(this.scene, this.mills.length);
+      p.begin();
+    }
+    for (const m of this.mills) {
+      _q.setFromAxisAngle(_up, m.rot);
+      _m.compose(_p.set(m.x, m.y, m.z), _q, _s.setScalar(KIT_SCALE));
+      const hub = new THREE.Matrix4().makeTranslation(MILL_HUB[0], MILL_HUB[1], MILL_HUB[2]);
+      const spin = new THREE.Matrix4().makeRotationZ(t * 0.6 + m.seed * 6.28);
+      _m.multiply(hub).multiply(spin);
+      for (const p of sails.full) p.push(_m, null, WHITE);
+    }
+    for (const p of sails.full) {
+      p.end();
+      if (p.mesh) p.mesh.castShadow = this.shadows;
+    }
   }
 
   update(dt) {
@@ -426,7 +553,7 @@ export class SettlementView {
       this.timer = 0.25;
       this.lastCam = { x: cam.x, z: cam.z };
       this.rebuild();
-    }
+    } else if (this.mills.length) this.turnSails();
     this.updateLabels();
   }
 
@@ -449,7 +576,7 @@ export class SettlementView {
       }
       const ruin = s.tier === Tier.RUIN;
       const text = s.name;
-      const sub = ruin ? 'Ruins' : `${s.tier === Tier.VILLAGE ? 'Village' : 'Camp'} · ${s.pop}`;
+      const sub = ruin ? 'Ruins' : `${TIERS[s.tier]?.name ?? 'Camp'} · ${s.pop}`;
       if (el.dataset.t !== text + sub) {
         el.dataset.t = text + sub;
         el.firstChild.textContent = text;
@@ -457,7 +584,7 @@ export class SettlementView {
         el.style.setProperty('--banner', bannerOf(s));
         el.classList.toggle('ruin', ruin);
       }
-      const y = this.view.data.heightAt(s.x, s.z) + (s.tier === Tier.VILLAGE ? 4.2 : 2.6);
+      const y = this.view.data.heightAt(s.x, s.z) + [2.6, 3.2, 4.2, 5.2, 6.4][Math.max(0, rankOf(s))];
       _v.set(s.x, y, s.z);
       const dist = _v.distanceTo(cam.position);
       _v.project(cam);
@@ -478,9 +605,7 @@ export class SettlementView {
   }
 
   dispose() {
-    const all = [this.tents, this.hearths, this.lumber, ...Object.values(this.blocks)];
-    for (const k of Object.values(this.kit)) all.push(...k.full, ...k.clipped);
-    for (const b of all) b.dispose();
+    for (const b of this.allBatches()) b.dispose();
     this.labelRoot.remove();
     this.labels.clear();
   }

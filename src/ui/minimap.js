@@ -1,6 +1,6 @@
 // Minimap: the whole world at a glance, with the camera's view outlined.
 // Click or drag on it to fly there.
-import { bannerOf } from '../sim/settlements.js';
+import { TIERS, bannerOf } from '../sim/settlements.js';
 
 export class Minimap {
   constructor(canvas) {
@@ -100,7 +100,7 @@ export class Minimap {
         ctx.globalAlpha = 1;
       }
       ctx.beginPath();
-      ctx.arc(px, pz, st.tier === 'village' ? 2.6 : 1.8, 0, Math.PI * 2);
+      ctx.arc(px, pz, 1.8 + (TIERS[st.tier]?.rank ?? 0) * 0.45, 0, Math.PI * 2);
       ctx.fillStyle = colour;
       ctx.fill();
       ctx.strokeStyle = 'rgba(20, 16, 10, 0.8)';

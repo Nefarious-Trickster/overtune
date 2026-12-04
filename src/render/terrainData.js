@@ -393,8 +393,8 @@ export class TerrainData {
       L[1] = 0;
       L[2] *= 0.5;
       L[3] = furrow * (1 - L[2]);
-    } else if (sf & Surface.BUILT) {
-      const worn = 0.55 + n2 * 0.25;
+    } else if (sf & (Surface.BUILT | Surface.ROAD)) {
+      const worn = sf & Surface.ROAD ? 0.78 + n2 * 0.15 : 0.55 + n2 * 0.25;
       for (let k = 0; k < 3; k++) out[k] = mix(out[k], TRODDEN[k] * (0.9 + n1 * 0.2), worn);
       L[1] *= 1 - worn;
       L[3] = mix(L[3], 1 - L[0] - L[2], worn);

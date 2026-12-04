@@ -1,10 +1,11 @@
 // Written by tools/stamp.mjs: content hashes of the files fetched at run time,
 // added to their addresses so an update is never mixed with cached old files.
 export const VERSIONS = {
-  "assets/buildings.gltf.json": "47666ed933",
+  "assets/buildings.gltf.json": "5a4e232fab",
   "assets/creatures.json": "198e91878a",
   "assets/ground.json": "e8ed467f50",
   "assets/nature.gltf.json": "e9834e7235",
+  "assets/structures.json": "967444dd1a",
   "src/sim/worldgen.worker.js": "961689723b"
 };
 

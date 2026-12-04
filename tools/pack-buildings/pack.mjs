@@ -2,13 +2,13 @@
 // and packs them into one embedded glTF JSON: assets/buildings.gltf.json.
 //
 // Each prefab is a list of kit pieces placed on the kit's 2 m grid. Pieces are
-// joined per material, normal maps dropped (the toon look ignores them) and
-// textures shrunk to WebP.
+// joined per material, normal maps kept and textures shrunk to WebP.
 //
-//   cd tools/pack-buildings && npm i @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions sharp
+//   cd tools/pack-buildings && npm i @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions meshoptimizer sharp
 //   KIT="<path>/Medieval Village MegaKit[Standard]/glTF" node pack.mjs ../../assets/buildings.gltf.json
 import { NodeIO, Document } from '@gltf-transform/core';
-import { dedup, prune, flatten, join, weld, mergeDocuments, quantize, textureCompress, unpartition } from '@gltf-transform/functions';
+import { dedup, prune, flatten, join, weld, mergeDocuments, quantize, textureCompress, unpartition, simplify } from '@gltf-transform/functions';
+import { MeshoptSimplifier } from 'meshoptimizer';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import sharp from 'sharp';
 import { writeFileSync } from 'node:fs';
@@ -28,7 +28,11 @@ function storey(w, d, y, sides, corner = 'Corner_Exterior_Wood') {
       out.push([n, ...at]);
       // Window walls are holes: fill them with the matching frame and glass.
       const win = /Window_(Wide_Round|Wide_Flat|Thin_Round)$/.exec(n);
-      if (win) out.push([`Window_${win[1]}1`, ...at]);
+      if (win) {
+        out.push([`Window_${win[1]}1`, ...at]);
+        // Open shutters on most windows, so the walls are not flat.
+        if ((n.length + k + Math.round(y)) % 3 !== 0) out.push([`WindowShutters_${win[1].replace('Thin_Round', 'Thin_Round')}_Open`, ...at]);
+      }
     });
   put(sides.front, w, (t) => [t, y, d / 2, 0]);
   put(sides.back, w, (t) => [-t, y, -d / 2, Math.PI]);
@@ -114,6 +118,55 @@ const PREFABS = {
     ['Roof_Front_Brick6', 0, H, -4, Math.PI],
     ['Prop_Chimney', 1.6, 3.4, -2.2, 0],
   ],
+  tallhouse: [
+    ...storey(4, 4, 0, {
+      front: [B + 'Door_Round', B + 'Window_Wide_Flat'],
+      back: [B + 'Straight', B + 'Window_Thin_Round'],
+      right: [B + 'Window_Thin_Round', B + 'Straight'],
+      left: [B + 'Straight', B + 'Window_Thin_Round'],
+    }, 'Corner_ExteriorWide_Wood'),
+    door(-1, 4),
+    ...storey(4, 4, H, {
+      front: [P + 'Window_Wide_Round', P + 'Window_Wide_Round'],
+      back: [P + 'WoodGrid', P + 'Window_Wide_Flat'],
+      right: [P + 'Window_Wide_Flat', P + 'WoodGrid'],
+      left: [P + 'WoodGrid', P + 'Window_Wide_Flat'],
+    }),
+    ['Balcony_Simple_Straight', -1, H, 2, 0],
+    ['Balcony_Simple_Straight', 1, H, 2, 0],
+    ...storey(4, 4, 2 * H, {
+      front: [P + 'Window_Thin_Round', P + 'Window_Thin_Round'],
+      back: [P + 'WoodGrid', P + 'WoodGrid'],
+      right: [P + 'WoodGrid', P + 'Window_Thin_Round'],
+      left: [P + 'Window_Thin_Round', P + 'WoodGrid'],
+    }),
+    ['Roof_RoundTiles_4x4', 0, 3 * H, 0, 0],
+    ['Roof_Front_Brick4', 0, 3 * H, 2, 0],
+    ['Roof_Front_Brick4', 0, 3 * H, -2, Math.PI],
+    ['Prop_Chimney2', 1.05, 3 * H - 0.12, -0.9, 0],
+  ],
+  guildhall: [
+    ...storey(6, 8, 0, {
+      front: [B + 'Window_Wide_Round', B + 'Door_Round', B + 'Window_Wide_Round'],
+      back: [B + 'Straight', B + 'Window_Wide_Flat', B + 'Straight'],
+      right: [B + 'Window_Wide_Round', B + 'Window_Wide_Round', B + 'Window_Wide_Round', B + 'Window_Wide_Round'],
+      left: [B + 'Window_Wide_Round', B + 'Straight', B + 'Straight', B + 'Window_Wide_Round'],
+    }, 'Corner_ExteriorWide_Wood'),
+    door(0, 8),
+    ...storey(6, 8, H, {
+      front: [P + 'Window_Wide_Round', P + 'Window_Wide_Round', P + 'Window_Wide_Round'],
+      back: [P + 'WoodGrid', P + 'Window_Wide_Flat', P + 'WoodGrid'],
+      right: [P + 'Window_Wide_Flat', P + 'WoodGrid', P + 'WoodGrid', P + 'Window_Wide_Flat'],
+      left: [P + 'Window_Wide_Flat', P + 'Window_Wide_Flat', P + 'Window_Wide_Flat', P + 'Window_Wide_Flat'],
+    }),
+    ['Balcony_Simple_Straight', -2, H, 4, 0],
+    ['Balcony_Simple_Straight', 0, H, 4, 0],
+    ['Balcony_Simple_Straight', 2, H, 4, 0],
+    ['Roof_RoundTiles_6x8', 0, 2 * H, 0, 0],
+    ['Roof_Front_Brick6', 0, 2 * H, 4, 0],
+    ['Roof_Front_Brick6', 0, 2 * H, -4, Math.PI],
+    ['Prop_Chimney', 2.2, 2 * H + 0.3, -2.6, 0],
+  ],
   crate: [['Prop_Crate', 0, 0, 0, 0]],
   wagon: [['Prop_Wagon', 0, 0, 1.1, 0]],
   fence: [['Prop_WoodenFence_Single', 0, 0, 0, 0]],
@@ -162,7 +215,7 @@ for (const [name, list] of Object.entries(PREFABS)) {
       m.dispose();
     }
   }
-  await doc.transform(unpartition(), dedup(), prune(), flatten(), join({ keepNamed: false }), weld(), prune());
+  await doc.transform(unpartition(), dedup(), prune(), flatten(), join({ keepNamed: false }), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 0.45, error: 0.0012 }), prune());
   const root = doc.createNode(name);
   for (const n of scene.listChildren()) {
     scene.removeChild(n);
@@ -190,7 +243,8 @@ for (const m of target.getRoot().listMaterials()) {
   }
 }
 for (const m of target.getRoot().listMaterials()) {
-  m.setNormalTexture(null).setMetallicRoughnessTexture(null).setMetallicFactor(0).setRoughnessFactor(1);
+  // Normal maps stay: walls and roof tiles need their relief under real lighting.
+  m.setMetallicRoughnessTexture(null).setOcclusionTexture(null).setMetallicFactor(0).setRoughnessFactor(0.85);
   if (m.getName() === 'MI_WindowGlass') m.setAlphaMode('OPAQUE').setBaseColorFactor([0.16, 0.2, 0.26, 1]);
 }
 await target.transform(
@@ -198,7 +252,8 @@ await target.transform(
   dedup(),
   prune(),
   quantize({ quantizePosition: 14, quantizeNormal: 8, quantizeTexcoord: 14 }),
-  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [512, 512], quality: 80 }),
+  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [256, 256], quality: 80, slots: /normal/ }),
+  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [512, 512], quality: 78, slots: /baseColor/ }),
 );
 // Embed everything so a static host serves one JSON file.
 const { json, resources } = await io.writeJSON(target);

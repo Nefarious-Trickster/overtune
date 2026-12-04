@@ -228,7 +228,7 @@ function cellPlants(world, data, x, z, seed, items) {
   const W = world.width;
   const i = z * W + x;
   // Nothing wild grows on lava, in fields or under a building.
-  if (world.surface[i] & (Surface.LAVA | Surface.FIELD | Surface.BUILT)) return;
+  if (world.surface[i] & (Surface.LAVA | Surface.FIELD | Surface.BUILT | Surface.ROAD)) return;
   const h = world.height[i];
   if (h <= 0.2) return;
   const b = world.biome[i];
@@ -314,7 +314,7 @@ function placeCover(world, data, x0, z0, size, densityScale) {
     for (let x = x0; x < x1; x++) {
       const i = z * W + x;
       const h = world.height[i];
-      if (h <= 0.25 || world.surface[i] & (Surface.LAVA | Surface.BUILT)) continue;
+      if (h <= 0.25 || world.surface[i] & (Surface.LAVA | Surface.BUILT | Surface.ROAD)) continue;
       if (world.surface[i] & Surface.FIELD) {
         crops(world, data, x, z, seed, items);
         continue;

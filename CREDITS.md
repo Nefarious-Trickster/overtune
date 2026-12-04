@@ -1,6 +1,6 @@
 # Credits
 
-Terrain shapes, water, clouds, cacti, tents, campfires, timber piles and the distant stand-in houses are generated in code. Downloaded assets are listed below.
+Terrain shapes, water, clouds, cacti, tents, campfires, timber piles, the distant stand-in houses, and the roundhouses, granaries, pens, standing stones, wells, smithies, windmills, markets, chapels, temples, keeps, palisades and walls are generated in code. Downloaded assets are listed below.
 
 | Asset | Source | License |
 |---|---|---|
@@ -12,7 +12,8 @@ Terrain shapes, water, clouds, cacti, tents, campfires, timber piles and the dis
 | Farm Animals pack by Quaternius: Sheep (walk cycle added in the bake) | https://quaternius.com · OpenGameArt | CC0 1.0 |
 | Animal Pack Vol. 2 by Quaternius: Wolf | https://quaternius.com · OpenGameArt | CC0 1.0 |
 | Deer Female (doe) by Čestmír Dammer (Kelgar), with its idle, run and death animations; texture sampled into face colours in the bake | https://opengameart.org/content/deer-female · www.kelgar.org | CC0 1.0 |
-| Medieval Village MegaKit (Standard) by Quaternius: wall, corner, door, window, roof, chimney and prop pieces, assembled into houses and a hall and packed into `assets/buildings.gltf.json` (textures as WebP) | https://quaternius.com · https://quaternius.itch.io/medieval-village-megakit | CC0 1.0 |
+| Medieval Village MegaKit (Standard) by Quaternius: wall, corner, door, window, roof, chimney and prop pieces, assembled into houses, tall houses, a hall and a guildhall and packed into `assets/buildings.gltf.json` (simplified; colour and normal maps as WebP) |
+| Building textures from Poly Haven: Reed Roof 04, Clay Plaster, Bark Brown 02, Weathered Planks, Castle Wall Varriation, Stacked Stone Wall, Marble Cliff 02, Fabric Leather 02, Roof Slates 02, Cobblestone Floor 03; colour and normal maps as WebP in `assets/structures.json` | https://polyhaven.com/textures | CC0 1.0 | https://quaternius.com · https://quaternius.itch.io/medieval-village-megakit | CC0 1.0 |
 | three.js r170 (`vendor/three.module.min.js`) and addons in `vendor/addons/` (GLTFLoader, BufferGeometryUtils, SkeletonUtils, Sky, post-processing passes and shaders) | https://threejs.org | MIT (`vendor/three-LICENSE.txt`) |
 | Cinzel font | Google Fonts, loaded at runtime | SIL Open Font License 1.1 |
 | Alegreya Sans font | Google Fonts, loaded at runtime | SIL Open Font License 1.1 |

@@ -30,16 +30,27 @@ The world is drawn to look real rather than painted:
 - **Water:** colour absorbed with depth, moving waves, the sky reflected more at grazing angles, the sun's glint and a thin surf line.
 - **Clouds:** soft, lit from above and grey underneath.
 - **Trees and rocks:** oaks, ashes, pines, twisted swamp trees, dead trees and bushes grown with ez-tree, with photo bark and leaves; boulders from photo scans. Further out, each tree is a card drawn from its own model, so the forest reads the same at every distance, and the cards cast tree-shaped shadows.
-- People, animals and houses keep their current models for now.
+- **Buildings:** houses assembled from the Medieval Village kit, with normal maps and open shutters; tents, roundhouses, granaries, pens, standing stones, wells, smithies, windmills, markets, chapels, temples, keeps, palisades and stone walls made in code and dressed in photo textures (thatch, daub, bark, planks, stone, slate, cobbles, hide).
 
 ### Phase 3 adds
 
 - **Tribes form on their own:** people placed near each other make camp around a campfire, under a name of their own. Wanderers who come near a settlement join it.
 - **Work you can watch:** people gather berries and roots, fish from the shore, hunt deer and sheep, fell trees, quarry stone, work the fields, build, and carry what they get home. Children play by the fire; the old rest. Hover anyone to see their home and what they are doing.
-- **Growth by simple rules:** food, timber, stone and housing decide everything. Children are born when there is food to spare and room to live; a camp of ten or more becomes a **village**, with houses (timber cottages, longhouses, stone cottages, two-storey town houses), fields that change through the farming year, and a chief's hall once it is big enough. Houses go up wall by wall. Woodcutters clear the land around home first, and felled forest grows back.
+- **Growth by simple rules:** food, timber, stone and housing decide everything. Children are born when there is food to spare and room to live. Woodcutters clear the land around home first, and felled forest grows back.
+- **Five stages of a settlement,** each needing people, stores and certain buildings to reach:
+
+  | Stage | Age | Needs | Builds |
+  |---|---|---|---|
+  | Camp | Tribal | | tents, campfire, drying racks |
+  | Hamlet | Tribal | 8 people, food and timber | roundhouses, granary, animal pens, standing stones, first fields |
+  | Village | Early kingdom | 18 people, granary, standing stones | cottages and longhouses, well, smithy, chief's hall, palisade, dirt roads |
+  | Town | Early kingdom | 40 people, stone, hall, well, smithy | stone cottages, town houses, windmill, market, chapel, stone walls |
+  | City | Medieval | 90 people, stone, market, windmill, chapel, palisade | tall houses, keep, great temple, guildhall |
+
+  Buildings do something: the granary stores more food, pens raise animals, the well brings more births and slows fires, the smithy and guildhall speed all work, the windmill makes fields feed more, the market trades with neighbours, and stones, chapels and temples keep people together through famine. Workshops only work while someone is in them. Better homes replace the old ones, and walls replace the palisade. Hover a building to see what it does and what its settlement needs to grow.
 - **Splitting and decline:** crowded settlements send a band off to found a new home; famine drives families away and starves those who stay; fire burns homes down and floods take them. An empty settlement is left as roofless ruins that crumble away over the years and the land around it goes back to the wild.
 - **Leaders:** each settlement has an elder or chief; when they die, someone takes their place.
-- **The chronicle** records each founding, village, hall, famine, new chief and abandonment, and the game tells you as they happen.
+- **The chronicle** records each founding, new stage, new building, famine, new chief and abandonment, and the game tells you as they happen.
 - **Seeing it all:** names and head counts float over each settlement (click one to fly there); the minimap shows each settlement's lands in its own colour; hover a building for its settlement's people, food, wood, stone and fields.
 - Settlements, and what everyone is doing, are saved with the world.
 
@@ -107,6 +118,7 @@ src/io/       Save slots (IndexedDB) and file export/import
 assets/       Downloaded models, repacked (see CREDITS.md)
 tools/        bake-creatures: turns rigged FBX models into assets/creatures.json
               pack-buildings: assembles village buildings from kit pieces into assets/buildings.gltf.json
+              pack-structures: packs the photo textures for code-made buildings into assets/structures.json
               bake-trees: grows the trees with ez-tree in headless Chromium and exports them as a GLB
               pack-nature: packs those trees, the boulders and the ground cover into assets/nature.gltf.json
               pack-ground: packs the ground photo textures into assets/ground.json
@@ -114,7 +126,7 @@ vendor/       three.js
 tests/        Simulation tests
 ```
 
-The village buildings are assembled ahead of time: `tools/pack-buildings/pack.mjs` places the Medieval Village kit's 2 m wall, corner, door, window, roof and chimney pieces on its grid to make each house, joins the pieces per material, drops the normal maps and shrinks the textures, and writes them into one embedded glTF file. `tools/pack-buildings/view.html` shows them side by side.
+The village buildings are assembled ahead of time: `tools/pack-buildings/pack.mjs` places the Medieval Village kit's 2 m wall, corner, door, window, roof and chimney pieces on its grid to make each house, joins the pieces per material, simplifies them, keeps the normal maps, shrinks the textures, and writes them into one embedded glTF file. `tools/pack-buildings/view.html` shows them side by side. The other buildings are made in code (`src/render/structures.js`) and dressed with Poly Haven textures that `tools/pack-structures/pack.mjs` packs into `assets/structures.json`.
 
 The trees are grown ahead of time: `tools/bake-trees/bake.cjs` opens `bake.html` in headless Chromium, grows each tree listed in `specs.json` with ez-tree (fewer, larger leaf cards than its presets, about 2,000 triangles a tree) and exports them as a GLB. `tools/pack-nature/pack.mjs` adds three Poly Haven boulders (simplified to a few hundred triangles, keeping their colour and normal maps) and the grass, ferns and flowers from the old pack, and writes `assets/nature.gltf.json`. `tools/pack-ground/pack.mjs` evens out the large blotches in the ground photos, so their tiling is hard to see, and writes them with their normal maps and mean colours into `assets/ground.json`.
 

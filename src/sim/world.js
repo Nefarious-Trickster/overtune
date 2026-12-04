@@ -16,6 +16,8 @@ export const Surface = Object.freeze({
   FIELD: 8,
   /** Trodden ground under a building. */
   BUILT: 16,
+  /** A beaten path or street between buildings. */
+  ROAD: 32,
 });
 
 /**

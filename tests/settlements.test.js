@@ -8,7 +8,7 @@ import { Biome } from '../src/sim/biomes.js';
 import { Simulation, DAYS_PER_YEAR } from '../src/sim/simulation.js';
 import { mulberry32 } from '../src/sim/rng.js';
 import { LifeSystem, spawnCreature } from '../src/sim/life.js';
-import { SettlementSystem, Tier, RULES, housing, foundSettlement, residents, buildingAt } from '../src/sim/settlements.js';
+import { SettlementSystem, Tier, TIERS, TIER_ORDER, RULES, housing, foundSettlement, residents, buildingAt, growthNeeds, rankOf, hasBuilt, covers } from '../src/sim/settlements.js';
 
 /** A round island of grass and woods in an empty sea, with a lake for fish. */
 function island({ radius = 40, biome = Biome.GRASSLAND, flora = 120 } = {}) {
@@ -88,7 +88,7 @@ test('a camp gathers food and wood and puts up tents', () => {
   assert.ok(w.regrow.size > 0, 'trees were felled');
 });
 
-test('a fed and growing camp becomes a village with houses and fields', () => {
+test('a fed and growing camp settles down as a hamlet of roundhouses with fields', () => {
   const w = island({ radius: 60 });
   const { sim, rand } = setup(w, 11);
   const c = w.width / 2;
@@ -98,9 +98,10 @@ test('a fed and growing camp becomes a village with houses and fields', () => {
   s.food = 2000;
   s.wood = 120;
   run(sim, DAYS_PER_YEAR * 4);
-  assert.equal(s.tier, Tier.VILLAGE);
-  assert.ok(w.chronicle.some((e) => e.kind === 'village'));
-  assert.ok(s.buildings.some((b) => ['cottage', 'longhouse', 'stonecot', 'townhouse'].includes(b.type) && b.built >= 1), 'a house stands');
+  assert.ok(rankOf(s) >= 1, s.tier);
+  assert.ok(w.chronicle.some((e) => e.kind === 'growth' && e.text.includes('hamlet')));
+  assert.ok(s.buildings.some((b) => b.type === 'roundhouse' && b.built >= 1), 'a roundhouse stands');
+  assert.ok(s.buildings.some((b) => b.type === 'storehouse'), 'a granary');
   assert.ok(s.fields.length > 0, 'fields');
   const f = s.fields[0];
   assert.ok(w.surface[(f.z + 1) * w.width + f.x + 1] & Surface.FIELD);
@@ -108,6 +109,55 @@ test('a fed and growing camp becomes a village with houses and fields', () => {
   // A house can be found by pointing at it.
   const house = s.buildings.find((b) => b.type !== 'campfire');
   assert.equal(buildingAt(w, house.x, house.z)?.building, house);
+});
+
+test('each stage asks for people, stores and buildings before the next', () => {
+  const s = { tier: Tier.HAMLET, pop: 20, food: 2000, wood: 60, stone: 0, buildings: [] };
+  assert.deepEqual(growthNeeds(s), { tier: 'village', missing: ['granary', 'standing stones'] });
+  s.buildings.push({ type: 'storehouse', built: 1 }, { type: 'stones', built: 0.5 });
+  assert.deepEqual(growthNeeds(s).missing, ['standing stones']);
+  s.tier = Tier.TOWN;
+  s.pop = 50;
+  assert.deepEqual(growthNeeds(s).missing, ['90 people', '150 stone', 'market', 'windmill', 'chapel', 'palisade']);
+  s.tier = Tier.CITY;
+  assert.equal(growthNeeds(s), null);
+  assert.deepEqual(TIER_ORDER.map((t) => TIERS[t].era), ['Tribal age', 'Tribal age', 'Early kingdom age', 'Early kingdom age', 'Medieval age']);
+});
+
+test('a well-supplied village builds what a town needs, rises, and lays roads', () => {
+  const w = island({ radius: 70 });
+  const { sim, rand } = setup(w, 4);
+  const c = w.width / 2;
+  addPeople(w, 30, c - 4, c, rand);
+  run(sim, 3);
+  const s = w.settlements[0];
+  s.tier = Tier.VILLAGE;
+  s.food = 9000;
+  s.wood = 250;
+  s.stone = 150;
+  for (let y = 0; y < 14 && rankOf(s) < 3; y++) {
+    s.stone = Math.max(s.stone, 120);
+    s.wood = Math.max(s.wood, 120);
+    // Keep the numbers up so the test does not wait on births.
+    if (s.pop < 42) addPeople(w, 4, s.x + 2, s.z, rand).forEach((p) => p && (p.home = s.id));
+    run(sim, DAYS_PER_YEAR);
+  }
+  assert.equal(s.tier, Tier.TOWN);
+  for (const t of ['hall', 'well', 'smithy']) assert.ok(hasBuilt(s, t), t);
+  assert.ok(w.chronicle.some((e) => e.text.includes('market town')));
+  let roads = 0;
+  for (let i = 0; i < w.surface.length; i++) if (w.surface[i] & Surface.ROAD) roads++;
+  assert.ok(roads > 10, `roads ${roads}`);
+  // Somebody has worked at the forge.
+  assert.ok(s.buildings.some((b) => b.type === 'smithy' && b.tended !== undefined));
+});
+
+test('walls are rings: they stand where the ring runs, not in the middle', () => {
+  const wall = { type: 'palisade', x: 50, z: 50, ring: 10 };
+  assert.ok(covers(wall, 60, 50));
+  assert.ok(covers(wall, 50, 40.2));
+  assert.ok(!covers(wall, 50, 50));
+  assert.ok(!covers(wall, 55, 50));
 });
 
 test('a crowded settlement sends a band to found a new home', () => {
