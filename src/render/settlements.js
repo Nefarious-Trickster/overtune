@@ -4,6 +4,7 @@
 // broken. Far away, simple blocks stand in for them. Names float
 // over each settlement, and chimneys smoke.
 import * as THREE from 'three';
+import { assetUrl } from '../build.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { litMaterial } from './materials.js';
@@ -28,7 +29,7 @@ const FAR = 520;
 let pending = null;
 
 /** Load the packed buildings once: { name: { parts: [{ geometry, material }], height } }. */
-export function loadBuildingModels(url = 'assets/buildings.gltf.json') {
+export function loadBuildingModels(url = assetUrl('assets/buildings.gltf.json')) {
   pending ??= new GLTFLoader()
     .loadAsync(url)
     .then((gltf) => {

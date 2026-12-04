@@ -11,6 +11,7 @@ import { buildOverlayTexture } from './overlays.js';
 import { Flora } from './flora.js';
 import { loadNatureAssets } from './assets.js';
 import { buildImpostors } from './impostors.js';
+import { reportProblem } from './report.js';
 import { PostStack } from './post.js';
 import { COLORS } from './palette.js';
 import { CreatureView, loadCreatureModels } from './life.js';
@@ -72,7 +73,7 @@ export class WorldView {
         try {
           a.impostors = buildImpostors(this.renderer, a);
         } catch (e) {
-          console.warn('Tree cards could not be drawn; using simple shapes.', e);
+          reportProblem('The distant trees could not be drawn, so simple shapes stand in', e);
         }
       }
       this.assets = a;

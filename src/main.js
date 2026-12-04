@@ -9,6 +9,7 @@ import { randomSeedString } from './sim/rng.js';
 import { OVERLAYS } from './render/overlays.js';
 import * as saves from './io/saves.js';
 import { GodHand } from './ui/hotbar.js';
+import { versionOf } from './build.js';
 import { LifeSystem } from './sim/life.js';
 import { SettlementSystem } from './sim/settlements.js';
 import { FireSystem, WeatherSystem, GrowthSystem } from './sim/nature.js';
@@ -19,6 +20,10 @@ const view = new WorldView($('view'));
 const QUALITY_KEY = 'genesis.quality';
 view.setQuality(localStorage.getItem(QUALITY_KEY) || 'high');
 const hud = new Hud(view);
+
+// Art that fails to load or draw is told on screen, not only in the console.
+addEventListener('genesis:problem', (e) => toast(`${e.detail.what}${e.detail.reason ? ` (${e.detail.reason})` : ''}.`, { error: true, ms: 9000 }));
+view.canvas.addEventListener('webglcontextlost', () => toast('The graphics stopped (the device ran short of graphics memory). Try Low graphics in Settings.', { error: true, ms: 12000 }));
 const hand = new GodHand(view, () => (game.mode === 'playing' && !topModal() ? game : null));
 hand.onUse = () => (game.unsaved = true);
 
@@ -43,7 +48,7 @@ function generate(params, onProgress) {
   return new Promise((resolve, reject) => {
     if (!worker) {
       try {
-        worker = new Worker(new URL('./sim/worldgen.worker.js', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL(`./sim/worldgen.worker.js?v=${versionOf('src/sim/worldgen.worker.js')}`, import.meta.url), { type: 'module' });
       } catch {
         worker = false;
       }

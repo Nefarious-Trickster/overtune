@@ -4,6 +4,7 @@
 // skins each instance from its own frame, so hundreds of people and animals
 // walk, graze, work and fall for the cost of a few draw calls.
 import * as THREE from 'three';
+import { assetUrl } from '../build.js';
 import { litMaterial } from './materials.js';
 import { DAYS_PER_YEAR } from '../sim/simulation.js';
 
@@ -168,7 +169,7 @@ function buildModel(name, d) {
 let pending = null;
 
 /** Load the baked creature models once. Resolves to { name: model } or null. */
-export function loadCreatureModels(url = 'assets/creatures.json') {
+export function loadCreatureModels(url = assetUrl('assets/creatures.json')) {
   if (pending) return pending;
   pending = fetch(url)
     .then((r) => {

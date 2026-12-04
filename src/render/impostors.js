@@ -4,6 +4,7 @@
 // (the shadow pass turns each card to face the sun).
 import * as THREE from 'three';
 import { litMaterial } from './materials.js';
+import { reportProblem } from './report.js';
 
 /** Far kind -> models to draw, and the leaf colour (sRGB) to draw them with. */
 const KINDS = {
@@ -53,7 +54,9 @@ export function buildImpostors(renderer, assets) {
   if (!cells.length) return null;
   const rows = Math.ceil(cells.length / COLS);
   const target = new THREE.WebGLRenderTarget(CELL * COLS, CELL * rows, {
-    type: THREE.HalfFloatType,
+    // 8-bit sRGB draws and mipmaps everywhere WebGL 2 runs.
+    type: THREE.UnsignedByteType,
+    colorSpace: THREE.SRGBColorSpace,
     generateMipmaps: true,
     minFilter: THREE.LinearMipmapLinearFilter,
     magFilter: THREE.LinearFilter,
@@ -121,8 +124,22 @@ export function buildImpostors(renderer, assets) {
   target.scissorTest = false;
   target.viewport.set(0, 0, CELL * COLS, CELL * rows);
   target.scissor.set(0, 0, CELL * COLS, CELL * rows);
+  // Make sure something was drawn: a blank atlas would make every far tree vanish.
+  const probe = new Uint8Array(4 * 16);
+  let drawn = 0;
+  for (let n = 0; n < cells.length; n++) {
+    const col = n % COLS;
+    const row = Math.floor(n / COLS);
+    renderer.readRenderTargetPixels(target, col * CELL + CELL / 2 - 2, row * CELL + CELL / 2 - 2, 4, 4, probe);
+    for (let i = 3; i < probe.length; i += 4) if (probe[i] > 0) drawn++;
+  }
   renderer.setRenderTarget(prev.target);
   renderer.setClearColor(prev.color, prev.alpha);
+  if (!drawn) {
+    target.dispose();
+    reportProblem('The distant trees could not be drawn on this device, so simple shapes stand in');
+    return null;
+  }
   const material = litMaterial(
     { map: target.texture, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.85 },
     { key: 'impostor', extra: (shader) => billboardShader(shader, true) },

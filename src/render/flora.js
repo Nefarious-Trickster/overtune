@@ -577,8 +577,8 @@ function disposeGroup(g) {
 /** Distances (3D, from the camera) for each tier, by quality. */
 export const FLORA_TIERS = {
   low: { near: 0, far: 130, cover: 0, coverDensity: 0 },
-  medium: { near: 34, far: 150, cover: 30, coverDensity: 0.4 },
-  high: { near: 50, far: 170, cover: 42, coverDensity: 0.65 },
+  medium: { near: 40, far: 150, cover: 30, coverDensity: 0.4 },
+  high: { near: 56, far: 170, cover: 42, coverDensity: 0.65 },
 };
 
 export class Flora {

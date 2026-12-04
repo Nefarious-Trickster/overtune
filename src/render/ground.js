@@ -2,18 +2,34 @@
 // dirt), each a colour map and a normal map, packed into two texture arrays so
 // the terrain shader can blend them per cell. Loaded once and shared.
 import * as THREE from 'three';
+import { reportProblem } from './report.js';
+import { assetUrl } from '../build.js';
 
 export const GROUND_LAYERS = ['grass', 'rock', 'sand', 'snow', 'dirt'];
 
 let pending = null;
 
+/** Decode an embedded image, by whichever means this browser has. */
+async function decode(uri) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(await (await fetch(uri)).blob());
+    } catch {
+      // Fall through to an <img>.
+    }
+  }
+  const img = new Image();
+  img.src = uri;
+  await img.decode();
+  return img;
+}
+
 async function pixels(uri, size) {
-  const blob = await (await fetch(uri)).blob();
-  const bmp = await createImageBitmap(blob);
-  const canvas = new OffscreenCanvas(size, size);
+  const img = await decode(uri);
+  const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(bmp, 0, 0, size, size);
-  bmp.close?.();
+  ctx.drawImage(img, 0, 0, size, size);
+  img.close?.();
   return ctx.getImageData(0, 0, size, size).data;
 }
 
@@ -36,7 +52,7 @@ function arrayTexture(layers, size, srgb, anisotropy) {
 /**
  * @returns {Promise<{diff: THREE.DataArrayTexture, nor: THREE.DataArrayTexture, means: THREE.Vector3[]} | null>}
  */
-export function loadGroundTextures(url = 'assets/ground.json', anisotropy = 8) {
+export function loadGroundTextures(url = assetUrl('assets/ground.json'), anisotropy = 8) {
   pending ??= (async () => {
     try {
       const pack = await (await fetch(url)).json();
@@ -52,7 +68,7 @@ export function loadGroundTextures(url = 'assets/ground.json', anisotropy = 8) {
         means: list.map((l) => new THREE.Vector3(...l.mean)),
       };
     } catch (e) {
-      console.warn('Ground textures failed to load; the terrain stays plain.', e);
+      reportProblem('The ground textures could not be loaded, so the land stays plain', e);
       return null;
     }
   })();

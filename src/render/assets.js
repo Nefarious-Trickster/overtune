@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { litMaterial, depthMaterialFor } from './materials.js';
+import { reportProblem } from './report.js';
+import { assetUrl } from '../build.js';
 
 /** Height in world units each model family is scaled to. */
 const TARGET_HEIGHT = {
@@ -105,7 +107,7 @@ function rounder(geometry) {
 let pending = null;
 
 /** Load once; resolves to { models: { name: { parts, family } } } or null on failure. */
-export function loadNatureAssets(url = 'assets/nature.gltf.json') {
+export function loadNatureAssets(url = assetUrl('assets/nature.gltf.json')) {
   if (pending) return pending;
   pending = new GLTFLoader()
     .loadAsync(url)
@@ -158,7 +160,7 @@ export function loadNatureAssets(url = 'assets/nature.gltf.json') {
       return { models };
     })
     .catch((err) => {
-      console.warn('Nature models could not be loaded; using simple plants.', err);
+      reportProblem('The tree and rock models could not be loaded, so simple plants stand in', err);
       return null;
     });
   return pending;

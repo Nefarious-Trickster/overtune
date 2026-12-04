@@ -6,6 +6,7 @@
   "description": "A 3D fantasy-medieval god sim for the browser.",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "serve": "python3 -m http.server 8080"
+    "serve": "python3 -m http.server 8080",
+    "stamp": "node tools/stamp.mjs"
   }
 }
