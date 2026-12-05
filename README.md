@@ -32,7 +32,14 @@ The world is drawn to look real rather than painted:
 - **Trees and rocks:** oaks, ashes, pines, twisted swamp trees, dead trees and bushes grown with ez-tree, with photo bark and leaves; boulders from photo scans. Further out, each tree is a card drawn from its own model, so the forest reads the same at every distance, and the cards cast tree-shaped shadows.
 - **Buildings:** houses assembled from the Medieval Village kit, with normal maps and open shutters; tents, roundhouses, granaries, pens, standing stones, wells, smithies, windmills, markets, chapels, temples, keeps, palisades and stone walls made in code and dressed in photo textures (thatch, daub, bark, planks, stone, slate, cobbles, hide).
 
-### Phase 4 adds (latest)
+### Performance in big worlds (latest)
+
+- People far from the camera are drawn with a simplified model and no shadow; anyone off screen is not drawn. A busy 1,200-person view went from about 6 million triangles to 1.3 million.
+- Path searching uses flat typed arrays instead of maps, at most four new searches run per frame, and goals that just failed are not searched again for a few days.
+- Each frame gives the simulation about 12 ms. On a busy world at a high speed the clock runs a little behind rather than freezing the screen.
+- Terrain repaints after edits are spread over frames, nearest chunks first.
+
+### Phase 4 adds
 
 - **Four peoples:** humans, elves, dwarves and orcs, each placed with its own power. Each lives longer or shorter (elves about three times a human life, dwarves twice, orcs less), has children faster or slower, prefers its own land (elves the forests, dwarves hills and mountains, orcs the badlands and plains), is better or worse at kinds of work (dwarves quarry best, orcs and elves hunt best), and has names in its own language.
 - **Their own towns:** humans lay out a square with streets and rings of lanes; elves scatter their houses through the woods with no streets, clear no trees and build no walls; dwarves build on a straight grid of streets with square ring roads; orcs pack their huts round the fire and build palisades of spiked stakes instead of stone walls.
@@ -152,7 +159,7 @@ The village buildings are assembled ahead of time: `tools/pack-buildings/pack.mj
 
 The trees are grown ahead of time: `tools/bake-trees/bake.cjs` opens `bake.html` in headless Chromium, grows each tree listed in `specs.json` with ez-tree (fewer, larger leaf cards than its presets, about 2,000 triangles a tree) and exports them as a GLB. `tools/pack-nature/pack.mjs` adds three Poly Haven boulders (simplified to a few hundred triangles, keeping their colour and normal maps) and the grass, ferns and flowers from the old pack, and writes `assets/nature.gltf.json`. `tools/pack-ground/pack.mjs` evens out the large blotches in the ground photos, so their tiling is hard to see, and writes them with their normal maps and mean colours into `assets/ground.json`.
 
-The creature models are baked ahead of time: `tools/bake-creatures` loads each rigged FBX or glTF model in headless Chromium with three.js (a person is an outfit, a head cut from a base character and a hairstyle, all on one rig, with clips from a separate animation library), simplifies it with meshoptimizer, folds the finger bones into the hands, keeps the clips listed in `specs.json` (adding a walk cycle for animals that lack one), and writes each model's mesh, bone weights and every frame's bone matrices (as half floats) into `assets/creatures.json`. The game draws each model as one instanced mesh, skinned on the GPU from those matrices.
+The creature models are baked ahead of time: `tools/bake-creatures` loads each rigged FBX or glTF model in headless Chromium with three.js (a person is an outfit, a head cut from a base character and a hairstyle, all on one rig, with clips from a separate animation library), simplifies it with meshoptimizer, folds the finger bones into the hands, keeps the clips listed in `specs.json` (adding a walk cycle for animals that lack one), and writes each model's mesh, bone weights and every frame's bone matrices (as half floats) into `assets/creatures.json`. The game draws each model as one instanced mesh, skinned on the GPU from those matrices. `node tools/bake-creatures/lod.mjs` then adds a far version of each detailed model (about a fifth of the triangles, made by snapping vertices to a coarse grid); figures more than 70 units from the camera use it and cast no shadow, and creatures outside the view are not drawn at all.
 
 ## Updating the files
 

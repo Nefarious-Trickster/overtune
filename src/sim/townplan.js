@@ -19,7 +19,7 @@ import { Surface } from './world.js';
 /** Half widths of streets, in cells. */
 export const STREET_HALF = { main: 0.95, lane: 0.6, track: 0.5 };
 
-const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
+const dist = (ax, az, bx, bz) => Math.sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
 const cell = (world, x, z) => Math.round(z) * world.width + Math.round(x);
 
 /** How steep the ground is at a point: the largest rise to a neighbour, per cell. */
@@ -542,94 +542,131 @@ export function findRoad(world, x0, z0, x1, z1, maxNodes = 60000) {
   const start = sz * W + sx;
   const goal = gz * W + gx;
   const mask = world.wallMask;
-  const g = new Map([[start, 0]]);
-  const from = new Map();
-  const heap = new Heap();
+  const height = world.height;
+  const surface = world.surface;
+  // Flat arrays reused between searches; a cell's entries count only if stamped by this search.
+  const sc = scratchFor(W * D);
+  const { g, from, stamp, heap } = sc;
+  const gen = ++sc.gen;
+  heap.clear();
+  stamp[start] = gen;
+  g[start] = 0;
+  from[start] = -1;
   heap.push(start, dist(sx, sz, gx, gz));
+  const blocked = Surface.LAVA | Surface.LAKE;
   let seen = 0;
+  let found = false;
   while (heap.size) {
     const cur = heap.pop();
-    if (cur === goal) break;
+    if (cur === goal) {
+      found = true;
+      break;
+    }
     if (++seen > maxNodes) return null;
     const cx = cur % W;
     const cz = (cur - cx) / W;
-    const gc = g.get(cur);
-    for (const [dx, dz, l] of STEPS) {
-      const nx = cx + dx;
-      const nz = cz + dz;
+    const gc = g[cur];
+    const hc = height[cur];
+    for (let k = 0; k < 8; k++) {
+      const nx = cx + STEP_X[k];
+      const nz = cz + STEP_Z[k];
       if (nx < 2 || nz < 2 || nx >= W - 2 || nz >= D - 2) continue;
       const j = nz * W + nx;
-      const h = world.height[j];
-      if (h <= 0.25 || world.surface[j] & (Surface.LAVA | Surface.LAKE) || (j !== goal && world.surface[j] & Surface.BUILT)) continue;
-      if (mask?.[j]) continue;
-      const climb = Math.abs(h - world.height[cur]) / l;
+      const h = height[j];
+      const sf = surface[j];
+      if (h <= 0.25 || sf & blocked || (j !== goal && sf & Surface.BUILT)) continue;
+      if (mask && mask[j]) continue;
+      const l = STEP_L[k];
+      const climb = Math.abs(h - hc) / l;
       if (climb > 1.1) continue;
       // Old roads are cheap to follow; fields are skirted.
-      const sf = world.surface[j];
       const c = l * (sf & Surface.ROAD ? 0.55 : 1) * (sf & Surface.FIELD ? 2.5 : 1) * (1 + climb * climb * 9 + (h > 22 ? 2 : 0));
       const ng = gc + c;
-      if (ng < (g.get(j) ?? Infinity)) {
-        g.set(j, ng);
-        from.set(j, cur);
+      if (stamp[j] !== gen || ng < g[j]) {
+        stamp[j] = gen;
+        g[j] = ng;
+        from[j] = cur;
         heap.push(j, ng + dist(nx, nz, gx, gz) * 0.9);
       }
     }
   }
-  if (!from.has(goal)) return null;
+  if (!found) return null;
   const cells = [];
-  for (let v = goal; v !== undefined; v = from.get(v)) cells.push(v);
+  for (let v = goal; v !== -1; v = from[v]) cells.push(v);
   return cells.reverse();
 }
 
-const STEPS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [-1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+const STEP_X = [1, -1, 0, 0, 1, -1, 1, -1];
+const STEP_Z = [0, 0, 1, -1, 1, 1, -1, -1];
+const STEP_L = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
 
-/** A small binary heap of (item, priority). */
+let scratch = null;
+function scratchFor(n) {
+  if (!scratch || scratch.n !== n) scratch = { n, g: new Float64Array(n), from: new Int32Array(n), stamp: new Uint32Array(n), gen: 0, heap: new Heap() };
+  // The stamp would wrap after four billion searches; start afresh long before.
+  if (scratch.gen > 4e9) {
+    scratch.stamp.fill(0);
+    scratch.gen = 0;
+  }
+  return scratch;
+}
+
+/** A binary heap of (item, priority) in flat arrays that grow as needed. */
 class Heap {
-  constructor() {
-    this.items = [];
-    this.pri = [];
+  constructor(cap = 1024) {
+    this.items = new Int32Array(cap);
+    this.pri = new Float64Array(cap);
+    this.size = 0;
   }
 
-  get size() {
-    return this.items.length;
+  clear() {
+    this.size = 0;
   }
 
   push(item, p) {
+    if (this.size === this.items.length) {
+      const items = new Int32Array(this.size * 2);
+      const pri = new Float64Array(this.size * 2);
+      items.set(this.items);
+      pri.set(this.pri);
+      this.items = items;
+      this.pri = pri;
+    }
     const a = this.items;
     const q = this.pri;
-    a.push(item);
-    q.push(p);
-    let k = a.length - 1;
+    let k = this.size++;
     while (k > 0) {
       const up = (k - 1) >> 1;
-      if (q[up] <= q[k]) break;
-      [a[up], a[k]] = [a[k], a[up]];
-      [q[up], q[k]] = [q[k], q[up]];
+      if (q[up] <= p) break;
+      a[k] = a[up];
+      q[k] = q[up];
       k = up;
     }
+    a[k] = item;
+    q[k] = p;
   }
 
   pop() {
     const a = this.items;
     const q = this.pri;
     const top = a[0];
-    const lastA = a.pop();
-    const lastQ = q.pop();
-    if (a.length) {
-      a[0] = lastA;
-      q[0] = lastQ;
+    const n = --this.size;
+    if (n > 0) {
+      const item = a[n];
+      const p = q[n];
       let k = 0;
       for (;;) {
         const l = k * 2 + 1;
+        if (l >= n) break;
         const r = l + 1;
-        let m = k;
-        if (l < a.length && q[l] < q[m]) m = l;
-        if (r < a.length && q[r] < q[m]) m = r;
-        if (m === k) break;
-        [a[m], a[k]] = [a[k], a[m]];
-        [q[m], q[k]] = [q[k], q[m]];
+        const m = r < n && q[r] < q[l] ? r : l;
+        if (q[m] >= p) break;
+        a[k] = a[m];
+        q[k] = q[m];
         k = m;
       }
+      a[k] = item;
+      q[k] = p;
     }
     return top;
   }

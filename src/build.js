@@ -2,7 +2,7 @@
 // added to their addresses so an update is never mixed with cached old files.
 export const VERSIONS = {
   "assets/buildings.gltf.json": "5a4e232fab",
-  "assets/creatures.json": "3b64d7627a",
+  "assets/creatures.json": "3fc9ffd35b",
   "assets/ground.json": "e8ed467f50",
   "assets/nature.gltf.json": "e9834e7235",
   "assets/structures.json": "967444dd1a",

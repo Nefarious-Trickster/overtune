@@ -177,7 +177,17 @@ function buildModel(name, d) {
   texture.minFilter = texture.magFilter = THREE.NearestFilter;
   texture.generateMipmaps = false;
   texture.needsUpdate = true;
-  return { name, species: d.species, height: d.height, length: d.length, clips: d.clips, geometry: g, texture, ...makeMaterials(texture) };
+  const model = { name, species: d.species, height: d.height, length: d.length, clips: d.clips, geometry: g, texture, ...makeMaterials(texture) };
+  // The far version: the same vertices, bones and clips, far fewer triangles. It needs a
+  // geometry of its own, since each batch hangs its instance attributes on the geometry.
+  if (d.lod) {
+    const far = new THREE.BufferGeometry();
+    for (const key of ['position', 'normal', 'aBase', 'aBones', 'aWeights']) far.setAttribute(key, g.getAttribute(key));
+    far.setIndex(new THREE.BufferAttribute(decode(d.lod.index, d.lod.index32 ? Uint32Array : Uint16Array), 1));
+    far.boundingSphere = g.boundingSphere;
+    model.far = { ...model, geometry: far };
+  }
+  return model;
 }
 
 let pending = null;
@@ -274,9 +284,21 @@ function frameAt(info, time, loop) {
 
 // ---------------------------------------------------------------- view
 
+/** Distance from the camera within which people and animals are drawn in full detail. */
+const DETAIL_NEAR = 70;
+const frustumOf = new THREE.Frustum();
+const projView = new THREE.Matrix4();
+
+function viewFrustum(camera) {
+  camera.updateMatrixWorld();
+  projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  return frustumOf.setFromProjectionMatrix(projView);
+}
+
 class ModelBatch {
-  constructor(model, group, shadows) {
+  constructor(model, group, shadows, far = false) {
     this.model = model;
+    this.far = far;
     this.group = group;
     this.shadows = shadows;
     this.mesh = null;
@@ -301,7 +323,7 @@ class ModelBatch {
     geo.setAttribute('aMix', this.mix);
     geo.setAttribute('aColors', this.colours);
     mesh.frustumCulled = false;
-    mesh.castShadow = this.shadows;
+    mesh.castShadow = this.shadows && !this.far;
     mesh.receiveShadow = true;
     mesh.customDepthMaterial = this.model.depth;
     mesh.count = 0;
@@ -357,7 +379,7 @@ export class CreatureView {
     this.shadows = on;
     for (const b of Object.values(this.batches)) {
       b.shadows = on;
-      if (b.mesh) b.mesh.castShadow = on;
+      if (b.mesh) b.mesh.castShadow = on && !b.far;
     }
   }
 
@@ -365,6 +387,14 @@ export class CreatureView {
     let b = this.batches[name];
     if (!b && this.models?.[name]) b = this.batches[name] = new ModelBatch(this.models[name], this.group, this.shadows);
     return b;
+  }
+
+  /** The cheap batch for a model seen from afar: fewer triangles and no shadow. */
+  farBatch(name) {
+    const key = `${name}:far`;
+    let b = this.batches[key];
+    if (!b && this.models?.[name]?.far) b = this.batches[key] = new ModelBatch(this.models[name].far, this.group, this.shadows, true);
+    return b ?? this.batch(name);
   }
 
   /** A creature has died: keep its body for a moment. */
@@ -376,10 +406,14 @@ export class CreatureView {
   }
 
   /** Pose and place every creature; those far from the camera are left out. */
-  update(dt, camPos = null) {
+  update(dt, camPos = null, camera = null) {
     if (!this.models) return;
     // Past this they are a pixel or two: not worth skinning.
     const far2 = 230 * 230 - (camPos ? camPos.y * camPos.y : 0);
+    // Past this a figure is small enough for its plain version, which casts no shadow.
+    const near2 = DETAIL_NEAR * DETAIL_NEAR - (camPos ? camPos.y * camPos.y : 0);
+    const frustum = camera ? viewFrustum(camera) : null;
+    const ball = new THREE.Sphere(new THREE.Vector3(), 3);
     for (const b of Object.values(this.batches)) b.begin();
     const seen = new Set();
     const m = new THREE.Matrix4();
@@ -392,12 +426,24 @@ export class CreatureView {
     const step = Math.min(dt, 0.1);
 
     for (const c of this.world.creatures) {
-      if (c.inside || (camPos && (c.x - camPos.x) ** 2 + (c.z - camPos.z) ** 2 > far2)) {
+      const d2 = camPos ? (c.x - camPos.x) ** 2 + (c.z - camPos.z) ** 2 : 0;
+      let hidden = c.inside || d2 > far2;
+      if (!hidden && frustum) {
+        ball.center.set(c.x, this.data.heightAt(c.x, c.z) + 1, c.z);
+        hidden = !frustum.intersectsSphere(ball);
+      }
+      if (hidden) {
         seen.add(c.id);
+        // Keep its last place, so it does not seem to have sprinted when seen again.
+        const t = this.track.get(c.id);
+        if (t) {
+          t.x = c.x;
+          t.z = c.z;
+        }
         continue;
       }
       const name = modelNameFor(c);
-      const batch = this.batch(name);
+      const batch = d2 > near2 ? this.farBatch(name) : this.batch(name);
       if (!batch) continue;
       const model = batch.model;
       seen.add(c.id);

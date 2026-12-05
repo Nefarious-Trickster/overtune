@@ -14,6 +14,14 @@ export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 
 /** Most days run in one frame, so a slow frame cannot snowball. */
 const MAX_DAYS_PER_FRAME = 120;
+/**
+ * Milliseconds of simulated days per frame. When a busy world's days cost more
+ * than this, the clock runs slower instead of the frame rate dropping; only a
+ * few days of backlog are kept, so it never has to catch up in one go.
+ */
+const FRAME_BUDGET_MS = 12;
+const MAX_BACKLOG_DAYS = 3;
+const now = () => (globalThis.performance ? performance.now() : Date.now());
 
 export function describeDate(day) {
   const year = Math.floor(day / DAYS_PER_YEAR) + 1;
@@ -27,6 +35,8 @@ export class Simulation {
     this.world = world;
     this.speedIndex = 1;
     this.carry = 0;
+    /** True while busy days keep the clock running behind its speed. */
+    this.lagging = false;
     /** Systems: objects with tick(world, sim). Added by later phases. */
     this.systems = [];
     this.listeners = new Set();
@@ -52,11 +62,21 @@ export class Simulation {
       days = MAX_DAYS_PER_FRAME;
       this.carry = 0;
     }
-    // Continuous systems (movement) advance by fractional days every frame.
-    const flow = Math.min(seconds * rate, MAX_DAYS_PER_FRAME);
+    // Continuous systems (movement) advance by fractional days every frame;
+    // while the clock is behind, they slow with it.
+    const flow = Math.min(seconds * rate, MAX_DAYS_PER_FRAME) * (this.lagging ? 0.5 : 1);
+    const t0 = now();
     for (const s of this.systems) s.step?.(this.world, flow, this);
-    for (let d = 0; d < days; d++) this.tick();
-    return days;
+    let done = 0;
+    while (done < days) {
+      this.tick();
+      done++;
+      if (now() - t0 > FRAME_BUDGET_MS) break;
+    }
+    // Days not run this frame wait for the next, but only a few.
+    this.carry = Math.min(this.carry + (days - done), MAX_BACKLOG_DAYS);
+    this.lagging = done < days || (this.lagging && this.carry >= 1);
+    return done;
   }
 
   tick() {

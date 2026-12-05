@@ -238,7 +238,14 @@ export class WorldView {
       this.dirtyFlora = null;
     }
     if (this.dirtyChunks.size) {
-      for (const key of this.dirtyChunks) {
+      // A busy world changes ground every day: redraw the nearest chunks first,
+      // a few milliseconds' worth at a time, and the rest on later frames.
+      const cam = this.camera.position;
+      const keys = [...this.dirtyChunks];
+      const far = (k) => ((k % 4096) * CHUNK + CHUNK / 2 - cam.x) ** 2 + (Math.floor(k / 4096) * CHUNK + CHUNK / 2 - cam.z) ** 2;
+      if (keys.length > 1) keys.sort((a, b) => far(a) - far(b));
+      const t0 = performance.now();
+      for (const key of keys) {
         const cx = key % 4096;
         const cz = Math.floor(key / 4096);
         const x0 = cx * CHUNK;
@@ -246,9 +253,12 @@ export class WorldView {
         this.data.update(x0 - 1, z0 - 1, x0 + CHUNK + 1, z0 + CHUNK + 1);
         this.terrain.invalidate(x0 + 1, z0 + 1, x0 + CHUNK - 2, z0 + CHUNK - 2);
         this.flora.invalidate(x0 + 1, z0 + 1, x0 + CHUNK - 2, z0 + CHUNK - 2);
+        this.dirtyChunks.delete(key);
+        if (performance.now() - t0 > 4) break;
       }
-      this.dirtyChunks.clear();
       this.mapDirty = true;
+      // Come back next frame for what is left.
+      if (this.dirtyChunks.size) this.dirtyTimer = 0;
     }
   }
 
@@ -299,7 +309,7 @@ export class WorldView {
     this.updateStreaming();
     this.flushChanges(dt);
     this.flora.update(this.camera.position, 2);
-    this.creatures.update(dt, this.camera.position);
+    this.creatures.update(dt, this.camera.position, this.camera);
     this.settlements.update(dt);
     this.effects.update(dt, this.time);
     this.hemi.intensity = this.hemiBase + this.effects.flash * 9;

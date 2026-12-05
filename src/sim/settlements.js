@@ -1337,6 +1337,10 @@ export class SettlementSystem {
   step(world, days, sim) {
     if (days <= 0 || !world.settlements.length) return;
     let byId = null;
+    // Finding a way round is costly: only a few walkers look each step, the rest wait their turn.
+    let searches = 4;
+    const dead = (this.deadEnds ??= new Map());
+    if (dead.size > 400) for (const [k, d] of dead) if (world.day - d > 5) dead.delete(k);
     for (const c of world.creatures) {
       const t = c.task;
       if (!t || c.species !== 'human') continue;
@@ -1385,6 +1389,17 @@ export class SettlementSystem {
       }
       if (t.stuck === 2 && !t.detour) {
         // Blocked by water or a cliff: find a way round, over the land.
+        const goalKey = Math.round(t.z) * world.width + Math.round(t.x);
+        if (dead.has(goalKey) && world.day - dead.get(goalKey) < 5) {
+          // Others found no way there just now: do not look again.
+          t.detour = true;
+          t.stuck = 4;
+        } else if (searches <= 0) {
+          continue;
+        }
+      }
+      if (t.stuck === 2 && !t.detour) {
+        searches--;
         t.detour = true;
         // A wall in the way: through the nearest gate that serves.
         const via = world.wallCells?.length ? gateRoute(world, c.x, c.z, t.x, t.z) : null;
@@ -1402,6 +1417,7 @@ export class SettlementSystem {
           [c.tx, c.tz] = c.route.shift();
           continue;
         }
+        dead.set(Math.round(t.z) * world.width + Math.round(t.x), world.day);
       }
       if (t.stuck > 3) {
         // The way is blocked: give up and try something else.
