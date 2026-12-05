@@ -177,6 +177,8 @@ export class World {
       storms: this.storms,
       wind: this.wind,
       regrow: [...this.regrow],
+      relations: this.relations,
+      era: this.era,
     };
   }
 
@@ -193,6 +195,8 @@ export class World {
     this.storms = meta.storms ?? [];
     this.wind = meta.wind ?? { a: 0, s: 0.4 };
     this.regrow = new Map(meta.regrow ?? []);
+    this.relations = meta.relations ?? {};
+    this.era = meta.era ?? null;
   }
 
   /**

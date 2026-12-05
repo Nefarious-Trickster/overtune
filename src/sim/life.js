@@ -3,6 +3,7 @@
 import { Biome } from './biomes.js';
 import { Surface } from './world.js';
 import { DAYS_PER_YEAR } from './simulation.js';
+import { RACES, nameFor } from './races.js';
 
 export const SPECIES = {
   human: {
@@ -26,7 +27,8 @@ export const SPECIES = {
 const NAMES_A = ['Al', 'Bran', 'Cor', 'Da', 'Ed', 'Fen', 'Gar', 'Hal', 'Ise', 'Jor', 'Ka', 'Lio', 'Mar', 'Ne', 'Os', 'Per', 'Ro', 'Sae', 'Tor', 'Ul', 'Ve', 'Wyn', 'Ys'];
 const NAMES_B = ['ric', 'wen', 'dra', 'mund', 'a', 'eth', 'is', 'on', 'ra', 'win', 'ga', 'ric', 'el', 'ith', 'an', 'ia', 'old', 'ra', 'ven', 'ys'];
 
-export function personName(rand) {
+export function personName(rand, race = 'human') {
+  if (race !== 'human') return nameFor(race, rand);
   return NAMES_A[Math.floor(rand() * NAMES_A.length)] + NAMES_B[Math.floor(rand() * NAMES_B.length)];
 }
 
@@ -51,10 +53,12 @@ export function walkable(world, x, z) {
 }
 
 /** Make a creature at a point. Returns it, or null if it cannot live there. */
-export function spawnCreature(world, species, x, z, rand = Math.random) {
+export function spawnCreature(world, species, x, z, rand = Math.random, { race = 'human' } = {}) {
   const sp = SPECIES[species];
   if (!sp || !walkable(world, x, z)) return null;
-  const [y0, y1] = sp.life;
+  // People of the longer-lived races live longer.
+  const span = species === 'human' ? (RACES[race] ?? RACES.human).life : 1;
+  const [y0, y1] = sp.life.map((y) => y * span);
   const c = {
     id: world.nextId++,
     species,
@@ -70,7 +74,10 @@ export function spawnCreature(world, species, x, z, rand = Math.random) {
     state: 'wander',
     seed: Math.floor(rand() * 1e6),
   };
-  if (species === 'human') c.name = personName(rand);
+  if (species === 'human') {
+    if (race !== 'human') c.race = race;
+    c.name = personName(rand, race);
+  }
   world.creatures.push(c);
   return c;
 }

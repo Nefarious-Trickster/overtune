@@ -109,13 +109,14 @@ export function levelGround(world, x, z, r, sim) {
  * cells. It bends to keep to gentle ground and stops at water, cliffs, fields,
  * buildings or the edge of the settlement's ground.
  */
-export function traceStreet(world, s, x, z, a, len, { taken = null, fields = false, built = true } = {}) {
+export function traceStreet(world, s, x, z, a, len, { taken = null, fields = false, built = true, straight = false } = {}) {
   const block = (fields ? 0 : Surface.FIELD) | (built ? Surface.BUILT : 0);
   const pts = [[+x.toFixed(2), +z.toFixed(2)]];
   let px = x;
   let pz = z;
   let heading = a;
-  const turns = [0, 0.22, -0.22, 0.45, -0.45, 0.7, -0.7];
+  // A straight street (the dwarves') may only jog a little, and stops rather than bend.
+  const turns = straight ? [0, 0.1, -0.1] : [0, 0.22, -0.22, 0.45, -0.45, 0.7, -0.7];
   for (let k = 0; k < len; k++) {
     let ok = false;
     for (const t of turns) {
@@ -131,7 +132,7 @@ export function traceStreet(world, s, x, z, a, len, { taken = null, fields = fal
       // Do not double back on the street itself.
       if (pts.length > 3 && pts.slice(0, -3).some(([qx, qz]) => dist(qx, qz, nx, nz) < 1.6)) continue;
       // Ease back toward the way it was meant to go.
-      heading = h2 + (a - h2) * 0.15;
+      heading = straight ? a : h2 + (a - h2) * 0.15;
       px = nx;
       pz = nz;
       pts.push([+px.toFixed(2), +pz.toFixed(2)]);
