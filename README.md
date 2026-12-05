@@ -14,14 +14,23 @@ Built in phases; each one is playable before the next begins.
 | 2 | Hotbar and basic powers | **Done** |
 | 3 | People and tribes | **Done** |
 | 4 | More races and civilizations | **Done** |
-| 5 | Creatures, disasters, history | |
+| 5 | Creatures, disasters, history | **Done** |
 | 6 | Guided intro and sandbox polish | |
 | 7 | Detail conversion and first person | |
 | 8 | Citizen basics | |
 | 9 | War | |
 | 10 | Divine mode, expeditions, music, polish | |
 
-### History, kingdoms and war (latest)
+### Phase 5: creatures, disasters and the chronicle (latest)
+
+- **Monsters:** goblin bands camp in the hills and woods, ambush strays and raid the nearest town's stores, and run when outnumbered; a town robbed twice sends a party to hunt them down. Trolls roam the high ground, eat sheep and deer, and now and then come down on a town to smash its houses (walls do not stop them). Giant spiders lurk near their webs. Skeletons rise from ruins and graves and march on the living; zombies are slow, but anyone they kill rises as one of them, with the same face. Ghosts haunt a town and frighten the old to death until a chapel, churchyard or temple lays them to rest. Now and then a dragon wakes in the mountains (most often by an erupting volcano), sleeps curled in its lair, then flies out against a town to burn its roofs and feed, and goes home to heal.
+- **The people fight back:** people run indoors when a monster comes near; a town calls out its fit folk against one at its edge, and the walls and keep of a great town shoot at it. Every monster has wounds; a slain troll or dragon is remembered with the name of the one who struck the last blow. The **Monsters** setting (new world and Settings) says how often they come of themselves, and the **Monsters** powers summon any of them.
+- **Fish and birds:** fish school in the seas and leap now and then; flocks of birds wheel over the land near the camera.
+- **Disasters:** earthquakes, volcanoes, falling stars, floods, tsunamis, plague, blight, wildfire and great storms, as powers or of themselves (the **Disasters** setting). Each does lasting harm and is recorded with what it cost.
+- **The chronicle as a book** (C, or the book button): every event by year with the ages as chapters, sections for wars, realms, towns, disasters and monsters, a search, and newest or oldest first.
+- No free model of a bear or a griffin turned up, so those are not in yet.
+
+### History, kingdoms and war
 
 - **Let years pass:** a new world can start with 25, 60, 120 or 250 years of history already played out, from a few bands of the peoples you pick; or, in a running world, the pause menu skips ahead 10 to 200 years. The years run as fast as the computer allows, with a Stop button, and the chronicle records everything that happened.
 - **Daily life:** people work long stints, sit on benches by the well, fountain, tavern and market or on logs round the campfire, stand talking in small groups, and rest at home. Shepherds lead their flocks out to graze and back to the pen.
@@ -167,7 +176,7 @@ The village buildings are assembled ahead of time: `tools/pack-buildings/pack.mj
 
 The trees are grown ahead of time: `tools/bake-trees/bake.cjs` opens `bake.html` in headless Chromium, grows each tree listed in `specs.json` with ez-tree (fewer, larger leaf cards than its presets, about 2,000 triangles a tree) and exports them as a GLB. `tools/pack-nature/pack.mjs` adds three Poly Haven boulders (simplified to a few hundred triangles, keeping their colour and normal maps) and the grass, ferns and flowers from the old pack, and writes `assets/nature.gltf.json`. `tools/pack-ground/pack.mjs` evens out the large blotches in the ground photos, so their tiling is hard to see, and writes them with their normal maps and mean colours into `assets/ground.json`.
 
-The creature models are baked ahead of time: `tools/bake-creatures` loads each rigged FBX or glTF model in headless Chromium with three.js (a person is an outfit, a head cut from a base character and a hairstyle, all on one rig, with clips from a separate animation library), simplifies it with meshoptimizer, folds the finger bones into the hands, keeps the clips listed in `specs.json` (adding a walk cycle for animals that lack one), and writes each model's mesh, bone weights and every frame's bone matrices (as half floats) into `assets/creatures.json`. The game draws each model as one instanced mesh, skinned on the GPU from those matrices. `node tools/bake-creatures/lod.mjs` then adds a far version of each detailed model (about a fifth of the triangles, made by snapping vertices to a coarse grid); figures more than 70 units from the camera use it and cast no shadow, and creatures outside the view are not drawn at all.
+The creature models are baked ahead of time: `tools/bake-creatures` loads each rigged FBX or glTF model in headless Chromium with three.js (a person is an outfit, a head cut from a base character and a hairstyle, all on one rig, with clips from a separate animation library), simplifies it with meshoptimizer, folds the finger bones into the hands, keeps the clips listed in `specs.json` (adding a walk cycle for animals that lack one), and writes each model's mesh, bone weights and every frame's bone matrices (as half floats) into `assets/creatures.json`. Zombies, trolls and ghosts wear the people's bodies, recoloured (and for trolls, drawn bigger; ghosts are drawn see-through). The game draws each model as one instanced mesh, skinned on the GPU from those matrices. `node tools/bake-creatures/lod.mjs` then adds a far version of each detailed model (about a fifth of the triangles, made by snapping vertices to a coarse grid); figures more than 70 units from the camera use it and cast no shadow, and creatures outside the view are not drawn at all.
 
 ## Updating the files
 
@@ -179,6 +188,6 @@ After changing any file the game loads, run `npm run stamp`. It adds a hash of e
 npm test
 ```
 
-Runs the simulation tests under Node (no dependencies to install): determinism, ocean edges, biome coverage, sliders, blank ocean, volcanoes, lakes, save round trips and the clock; shaping, fire, rain, regrowth and creatures; camps forming, working, building, becoming villages, splitting, starving, losing homes to fire and flood, and saving; the four peoples' lifespans, names, opinions, rulers and layouts; and succession, rulers' titles, and a war fought, saved mid-march and won.
+Runs the simulation tests under Node (no dependencies to install): determinism, ocean edges, biome coverage, sliders, blank ocean, volcanoes, lakes, save round trips and the clock; shaping, fire, rain, regrowth and creatures; camps forming, working, building, becoming villages, splitting, starving, losing homes to fire and flood, and saving; the four peoples' lifespans, names, opinions, rulers and layouts; succession, rulers' titles, and a war fought, saved mid-march and won; each disaster; and monsters summoned, feared, fought, turning their victims, raiding and burning, and saved.
 
 See [CREDITS.md](CREDITS.md) for third-party code and fonts.

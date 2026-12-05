@@ -4,8 +4,32 @@
 import { sculpt, flatten } from '../sim/terraform.js';
 import { markLakes } from '../sim/worldgen.js';
 import { strike, addRain } from '../sim/nature.js';
-import { spawnCreature, killInRadius, walkable, SPECIES } from '../sim/life.js';
+import { spawnCreature, killInRadius, canBe, SPECIES } from '../sim/life.js';
 import { RACES } from '../sim/races.js';
+
+/** A monster as a power: summon a band, a nest, a horde or one great beast where you click. */
+function monster(kind, name, desc, color) {
+  return {
+    key: kind,
+    name,
+    group: 'Monsters',
+    desc,
+    color,
+    every: 1e9,
+    apply(ctx, hit) {
+      const sys = ctx.sim.systems.find((s) => s.summon);
+      if (!sys) return false;
+      const made = sys.summon(ctx.world, ctx.sim, kind, hit.x, hit.z);
+      if (made?.refused) {
+        ctx.refuse(made.refused);
+        return false;
+      }
+      for (const c of made) ctx.effects.puff(c.x, ctx.heightAt(c.x, c.z), c.z, kind === 'ghost' ? 0xcfe0ff : 0x3a3430, 0.7, 0.8);
+      ctx.sim.emit('chronicle');
+      return true;
+    },
+  };
+}
 
 /** A disaster as a power: cast it where you click, once a click. */
 function disaster(kind, name, desc, color, brush) {
@@ -55,6 +79,14 @@ export const ICONS = {
   sheep: svg('<path d="M5 9.5a3 3 0 0 1 4-2.5 3 3 0 0 1 5 0 3 3 0 0 1 4 3 2.8 2.8 0 0 1-1 5.5H6a3 3 0 0 1-1-6z"/><circle cx="19.5" cy="9" r="1.8"/><path d="M8 15.5v4M14 15.5v4"/>'),
   deer: svg('<path d="M4.5 13.5h10.5l3-4"/><path d="M5.5 13.5v7M14 13.5v7M4.5 13.5l-1.5-2"/><circle cx="18.5" cy="8.5" r="1.5"/><path d="M17.5 7l-2-4.5M19.5 7l2-4.5M16 4.5h-2M21 4.5h1.5"/>'),
   wolf: svg('<path d="M3.5 14.5h11l4-3.5 1-4.5-2.5 2-2.5 2"/><path d="M4.5 14.5v6M13.5 14.5v6M3.5 14.5L2 11"/><path d="M18 7.5l.5-3 1.5 2.5"/>'),
+  fish: svg('<path d="M3 12c3-4.5 9-5.5 13-2.5L21 6v12l-5-3.5c-4 3-10 2-13-2.5z"/><circle cx="7.5" cy="11" r=".8"/>'),
+  dragon: svg('<path d="M12 9.5c-2-4-6-5.5-9.5-5 1.5 2 2.5 4 2 7 2-1.5 4.5-1.5 7.5-2z"/><path d="M12 9.5c2-4 6-5.5 9.5-5-1.5 2-2.5 4-2 7-2-1.5-4.5-1.5-7.5-2z"/><path d="M12 7v9.5c0 2.5 1.5 4 4 4.5"/><path d="M10.5 6l1.5-2.5L13.5 6"/>'),
+  troll: svg('<circle cx="12" cy="6.5" r="3.5"/><path d="M10.5 6.5h.01M13.5 6.5h.01M10.5 9l-.5 1.5M13.5 9l.5 1.5"/><path d="M6.5 21l1-7c1-2.5 8-2.5 9 0l1 7"/><path d="M17.5 14l3-4.5"/>'),
+  goblin: svg('<path d="M8 8.5a4 4 0 0 1 8 0v1a4 4 0 0 1-8 0z"/><path d="M8 8L3.5 6.5 7 10.5M16 8l4.5-1.5L17 10.5"/><path d="M8.5 21l1-6h5l1 6M15.5 15l3.5 3"/>'),
+  spider: svg('<ellipse cx="12" cy="13" rx="3.5" ry="4.5"/><circle cx="12" cy="7" r="2"/><path d="M8.5 11L3 8M8.5 13.5L2.5 14M8.5 16L4 20M15.5 11L21 8M15.5 13.5l6 .5M15.5 16l4.5 4"/>'),
+  skeleton: svg('<circle cx="12" cy="5.5" r="3"/><path d="M11 5.5h.01M13 5.5h.01M12 8.5v7M8 11h8M9 13.5h6M9.5 21l2.5-5.5 2.5 5.5"/>'),
+  zombie: svg('<circle cx="11" cy="5.5" r="2.5"/><path d="M11 8.5l1 6.5M6 10.5l5-1 7 1.5M12 10.5l6 2M9.5 21l2.5-6 2.5 6"/>'),
+  ghost: svg('<path d="M6 21V10a6 6 0 0 1 12 0v11l-2-2-2 2-2-2-2 2-2-2z"/><circle cx="10" cy="10.5" r=".8"/><circle cx="14" cy="10.5" r=".8"/>'),
 };
 
 function spawnPower(species, color, race = null) {
@@ -70,6 +102,8 @@ function spawnPower(species, color, race = null) {
         ? 'Place people on the land. Those who meet make camp, gather food, build homes and, if they prosper, grow into villages.'
         : species === 'wolf'
           ? 'Wolves roam the wilds and hunt sheep and deer when hungry.'
+          : species === 'fish'
+            ? 'Fish swim the seas and slowly multiply. They need deep water.'
           : `${sp.plural} graze, flee from wolves and slowly multiply.`,
     color,
     brush: { min: 0.5, max: 8, value: 1.5 },
@@ -81,7 +115,7 @@ function spawnPower(species, color, race = null) {
         const r = Math.sqrt(Math.random()) * size;
         const x = hit.x + Math.cos(a) * r;
         const z = hit.z + Math.sin(a) * r;
-        if (!walkable(world, x, z)) continue;
+        if (!canBe(world, sp, x, z)) continue;
         const c = spawnCreature(world, species, x, z, Math.random, { race: race ?? 'human' });
         if (!c) continue;
         ctx.effects.puff(x, ctx.heightAt(x, z), z, 0xfff3d0, 0.5, 0.6);
@@ -213,6 +247,14 @@ export const POWERS = [
   spawnPower('sheep', '#f5f0e6'),
   spawnPower('deer', '#d9a46a'),
   spawnPower('wolf', '#b9bcc4'),
+  spawnPower('fish', '#8ab8d8'),
+  monster('dragon', 'Dragon', 'Wake a dragon. It makes its lair here and sleeps, then flies out against the towns to burn their roofs and feed. Only a great town, its walls and many fighters can bring it down.', '#c84a2a'),
+  monster('troll', 'Troll', 'Set a troll in the hills. It eats what it catches, and now and then comes down on a town to smash its houses.', '#8a9a7a'),
+  monster('goblin', 'Goblin Band', 'A band of goblins makes camp here. They ambush anyone who strays near and raid the nearest town for food, but run when outnumbered.', '#a8c060'),
+  monster('spider', 'Giant Spiders', 'A nest of giant spiders. They lurk near their webs and fall on people and beasts that come close.', '#5a4a3a'),
+  monster('skeleton', 'Raise the Dead', 'The dead claw up out of the ground as skeletons and march on the nearest town.', '#e6dcc4'),
+  monster('zombie', 'Zombies', 'A plague of the walking dead. They are slow, but anyone they kill rises to join them.', '#8a9a7a'),
+  monster('ghost', 'Ghost', 'A ghost haunts the town nearest to where you call it. People flee indoors when it drifts near, and the old may die of fright, until a chapel or temple lays it to rest.', '#cfe0ff'),
 ];
 
 export const POWER_BY_KEY = Object.fromEntries(POWERS.map((p) => [p.key, p]));

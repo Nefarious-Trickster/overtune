@@ -17,6 +17,7 @@ import { COLORS } from './palette.js';
 import { CreatureView, loadCreatureModels } from './life.js';
 import { SettlementView, loadBuildingModels } from './settlements.js';
 import { Effects } from './effects.js';
+import { Birds } from './birds.js';
 import { CHUNK } from './terrain.js';
 
 /** Ambient occlusion looks this many cells out, so edits refresh this far around. */
@@ -153,6 +154,7 @@ export class WorldView {
     if (this.creatureModels) this.creatures.setModels(this.creatureModels);
     this.settlements = new SettlementView(this);
     this.settlements.setShadows(this.quality.shadows > 0);
+    this.birds = new Birds(this.scene, this.data);
     this.dirtyHeight = null;
     this.dirtyChunks.clear();
     this.dirtyFlora = null;
@@ -174,6 +176,7 @@ export class WorldView {
     this.flora.dispose();
     this.creatures.dispose();
     this.settlements?.dispose();
+    this.birds?.dispose();
     this.effects.clear();
     this.water.dispose();
     this.clouds.dispose();
@@ -311,6 +314,7 @@ export class WorldView {
     this.flora.update(this.camera.position, 2);
     this.creatures.update(dt, this.camera.position, this.camera);
     this.settlements.update(dt);
+    this.birds.update(dt, this.camera.position);
     this.effects.update(dt, this.time);
     this.hemi.intensity = this.hemiBase + this.effects.flash * 9;
     // Tilt-shift reads as a miniature world close in; fade it out far away.

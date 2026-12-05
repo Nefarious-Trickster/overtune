@@ -7,7 +7,7 @@ import { RACES, nameFor } from './races.js';
 
 export const SPECIES = {
   human: {
-    name: 'Human', plural: 'Humans', speed: 0.5, chaseSpeed: 0.95, life: [55, 80], roam: 5, social: true,
+    name: 'Human', plural: 'Humans', speed: 0.5, chaseSpeed: 0.95, fleeSpeed: 0.9, life: [55, 80], roam: 5, social: true,
     breed: 0, cap: 0, color: '#c8a26a',
   },
   sheep: {
@@ -22,7 +22,44 @@ export const SPECIES = {
     name: 'Wolf', plural: 'Wolves', speed: 0.6, chaseSpeed: 1.45, life: [8, 12], roam: 8,
     breed: 1 / 220, perLand: 1 / 9000, crowd: 6, hunter: true, likes: [Biome.FOREST, Biome.HILLS, Biome.TUNDRA, Biome.SNOW],
   },
+  fish: {
+    name: 'Fish', plural: 'Fish', speed: 0.3, fleeSpeed: 0.9, life: [3, 5], roam: 4,
+    breed: 1 / 70, perWater: 1 / 1400, crowd: 14, aquatic: true,
+  },
+  // Monsters: the MonsterSystem (monsters.js) says what they do. hp is how many
+  // blows they take; bite is the chance a blow of theirs kills.
+  goblin: {
+    name: 'Goblin', plural: 'Goblins', speed: 0.5, chaseSpeed: 0.95, fleeSpeed: 1.1, life: [25, 40], roam: 4,
+    monster: true, hp: 2, bite: 0.22, sight: 10, likes: [Biome.FOREST, Biome.HILLS],
+  },
+  troll: {
+    name: 'Troll', plural: 'Trolls', speed: 0.36, chaseSpeed: 0.75, life: [90, 140], roam: 6,
+    monster: true, hp: 14, bite: 0.55, sight: 9, smash: true, likes: [Biome.HILLS, Biome.MOUNTAIN, Biome.SNOW, Biome.TUNDRA],
+  },
+  spider: {
+    name: 'Giant spider', plural: 'Giant spiders', speed: 0.42, chaseSpeed: 1.25, life: [12, 18], roam: 4,
+    monster: true, hp: 4, bite: 0.4, sight: 8, eatsBeasts: true, likes: [Biome.FOREST],
+  },
+  skeleton: {
+    name: 'Skeleton', plural: 'Skeletons', speed: 0.4, chaseSpeed: 0.85, life: [20, 40], roam: 5,
+    monster: true, undead: true, hp: 3, bite: 0.3, sight: 18,
+  },
+  zombie: {
+    name: 'Zombie', plural: 'Zombies', speed: 0.24, chaseSpeed: 0.5, life: [2, 4], roam: 3,
+    monster: true, undead: true, hp: 3, bite: 0.3, sight: 14, turns: true,
+  },
+  ghost: {
+    name: 'Ghost', plural: 'Ghosts', speed: 0.3, chaseSpeed: 0.55, life: [1, 3], roam: 5,
+    monster: true, undead: true, hp: 0, bite: 0, sight: 9, ghostly: true, flies: true,
+  },
+  dragon: {
+    name: 'Dragon', plural: 'Dragons', speed: 4, chaseSpeed: 5, life: [500, 800], roam: 30,
+    monster: true, hp: 45, bite: 0.8, sight: 14, flies: true, fire: true, eatsBeasts: true,
+  },
 };
+
+/** The kinds of creature that are monsters. */
+export const MONSTERS = Object.keys(SPECIES).filter((k) => SPECIES[k].monster);
 
 const NAMES_A = ['Al', 'Bran', 'Cor', 'Da', 'Ed', 'Fen', 'Gar', 'Hal', 'Ise', 'Jor', 'Ka', 'Lio', 'Mar', 'Ne', 'Os', 'Per', 'Ro', 'Sae', 'Tor', 'Ul', 'Ve', 'Wyn', 'Ys'];
 const NAMES_B = ['ric', 'wen', 'dra', 'mund', 'a', 'eth', 'is', 'on', 'ra', 'win', 'ga', 'ric', 'el', 'ith', 'an', 'ia', 'old', 'ra', 'ven', 'ys'];
@@ -32,8 +69,12 @@ export function personName(rand, race = 'human') {
   return NAMES_A[Math.floor(rand() * NAMES_A.length)] + NAMES_B[Math.floor(rand() * NAMES_B.length)];
 }
 
-/** How many of a wild species the land can hold: by its share of dry land. */
+/** How many of a wild species the land can hold: by its share of dry land (or of the sea). */
 export function capOf(world, sp) {
+  if (sp.perWater) {
+    capOf(world, SPECIES.sheep);
+    return Math.max(30, Math.round((world.height.length - world.landCells) * sp.perWater));
+  }
   if (!sp.perLand) return sp.cap ?? 0;
   if (world.landCells === undefined || world.landCellsDay !== world.day - (world.day % 360)) {
     let n = 0;
@@ -52,10 +93,26 @@ export function walkable(world, x, z) {
   return world.height[i] > 0.12 && !(world.surface[i] & Surface.LAVA) && world.height[i] < 34;
 }
 
+/** Can a creature of this kind be here? Fish keep to deep water; fliers go anywhere. */
+export function canBe(world, sp, x, z) {
+  if (sp.aquatic) {
+    if (x < 1 || z < 1 || x > world.width - 2 || z > world.depth - 2) return false;
+    return world.height[Math.round(z) * world.width + Math.round(x)] < -0.35;
+  }
+  if (sp.flies) return x >= 1 && z >= 1 && x <= world.width - 2 && z <= world.depth - 2;
+  if (sp.smash) {
+    // Trolls go through walls.
+    if (x < 1 || z < 1 || x > world.width - 2 || z > world.depth - 2) return false;
+    const i = Math.round(z) * world.width + Math.round(x);
+    return world.height[i] > 0.12 && !(world.surface[i] & Surface.LAVA) && world.height[i] < 34;
+  }
+  return walkable(world, x, z);
+}
+
 /** Make a creature at a point. Returns it, or null if it cannot live there. */
 export function spawnCreature(world, species, x, z, rand = Math.random, { race = 'human' } = {}) {
   const sp = SPECIES[species];
-  if (!sp || !walkable(world, x, z)) return null;
+  if (!sp || !canBe(world, sp, x, z)) return null;
   // People of the longer-lived races live longer.
   const span = species === 'human' ? (RACES[race] ?? RACES.human).life : 1;
   const [y0, y1] = sp.life.map((y) => y * span);
@@ -77,6 +134,11 @@ export function spawnCreature(world, species, x, z, rand = Math.random, { race =
   if (species === 'human') {
     if (race !== 'human') c.race = race;
     c.name = personName(rand, race);
+  }
+  if (sp.monster) {
+    c.hp = sp.hp;
+    c.age = Math.floor(DAYS_PER_YEAR * (2 + rand() * 4));
+    c.lifespan += c.age;
   }
   world.creatures.push(c);
   return c;
@@ -198,7 +260,7 @@ export class LifeSystem {
       const r = c.pen !== undefined ? roam * Math.sqrt(rand()) : roam * (0.3 + rand() * 0.7);
       const x = ax + Math.cos(a) * r;
       const z = az + Math.sin(a) * r;
-      if (!walkable(world, x, z)) continue;
+      if (!canBe(world, sp, x, z)) continue;
       // Animals prefer their favourite ground.
       if (sp.likes && k < 5 && c.pen === undefined) {
         const b = world.biome[Math.round(z) * world.width + Math.round(x)];
@@ -265,7 +327,7 @@ export class LifeSystem {
       }
       const nx = c.x + (dx / d) * stepLen;
       const nz = c.z + (dz / d) * stepLen;
-      if (walkable(world, nx, nz)) {
+      if (canBe(world, sp, nx, nz)) {
         c.x = nx;
         c.z = nz;
       } else if ((c.route || c.task?.kind === 'war') && walkable(world, nx, c.z) && Math.abs(nx - c.x) > 0.001) {
@@ -304,6 +366,20 @@ export class LifeSystem {
       const sp = SPECIES[c.species];
       c.age++;
       const i = Math.round(c.z) * W + Math.round(c.x);
+      if (sp.aquatic) {
+        // Fish die where the water goes: a lake drained, a sea filled in.
+        if (world.height[i] > -0.1) dead.set(c, 'stranded');
+        else if (c.age > c.lifespan) dead.set(c, 'age');
+      } else if (sp.flies) {
+        if (c.age > c.lifespan) dead.set(c, sp.ghostly ? 'faded' : 'age');
+      }
+      if (dead.has(c) || sp.aquatic || sp.flies) {
+        if (!dead.has(c) && sp.breed && c.age > DAYS_PER_YEAR && wild[c.species] + born.length < capOf(world, sp) && rand() < sp.breed) {
+          const near = grid.count(c.x, c.z, 10, (o) => o.species === c.species, sp.crowd ?? 10);
+          if (near > 1 && near < (sp.crowd ?? 10)) born.push([c.species, c.x + (rand() - 0.5), c.z + (rand() - 0.5)]);
+        }
+        continue;
+      }
       if (world.height[i] <= 0) {
         dead.set(c, 'drowned');
         continue;
@@ -312,7 +388,7 @@ export class LifeSystem {
         dead.set(c, 'burned');
         continue;
       }
-      if (world.fires.has(i) && rand() < 0.35) {
+      if (world.fires.has(i) && rand() < (sp.monster ? 0.12 : 0.35)) {
         dead.set(c, 'burned');
         continue;
       }

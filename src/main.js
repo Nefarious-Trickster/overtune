@@ -16,6 +16,7 @@ import { SettlementSystem } from './sim/settlements.js';
 import { FireSystem, WeatherSystem, GrowthSystem, syncWind } from './sim/nature.js';
 import { seedPeoples, passYears } from './sim/history.js';
 import { DisasterSystem, RATE_NAMES } from './sim/disasters.js';
+import { MonsterSystem } from './sim/monsters.js';
 import { DAYS_PER_YEAR } from './sim/simulation.js';
 
 const TITLE_SEED = 'raven-crown-7031';
@@ -192,6 +193,7 @@ $('new-form').addEventListener('submit', async (e) => {
   };
   const years = params.mode === 'blank' ? 0 : +f.get('history');
   const disasterRate = f.get('disasters') ?? 'normal';
+  const monsterRate = f.get('monsters') ?? 'normal';
   const races = f.getAll('race');
   if (!(await leaveCurrentWorld())) return;
   hideModal('new-world');
@@ -200,6 +202,7 @@ $('new-form').addEventListener('submit', async (e) => {
   try {
     const world = await generate(resolveParams(params), setLoading);
     world.disasterRate = disasterRate;
+    world.monsterRate = monsterRate;
     if (years > 0 && races.length) {
       // Peoples first, then the years run on before the player sees it.
       seedPeoples(world, races);
@@ -222,7 +225,7 @@ $('new-form').addEventListener('submit', async (e) => {
 /** A simulation of a world with every system running. */
 function makeSim(world) {
   const sim = new Simulation(world);
-  sim.systems.push(new LifeSystem(), new SettlementSystem(), new FireSystem(), new WeatherSystem(), new GrowthSystem(), new DisasterSystem());
+  sim.systems.push(new LifeSystem(), new SettlementSystem(), new FireSystem(), new WeatherSystem(), new GrowthSystem(), new DisasterSystem(), new MonsterSystem());
   return sim;
 }
 
@@ -315,6 +318,7 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
     else if (type === 'settlement') view.settlements.dirty = true;
     else if (type === 'chronicle') onChronicle();
     else if (type === 'disaster' && !world.hurry) onDisaster(data);
+    else if (type === 'dragonfire' && !world.hurry) onDragonFire(data);
     else if (type === 'season') {
       // Fields change colour and crop with the farming year.
       for (const st of world.settlements) for (const f of st.fields) view.markChanged({ x0: f.x, z0: f.z, x1: f.x + 3, z1: f.z + 3, what: 'surface' });
@@ -339,6 +343,9 @@ function onDisaster(d) {
   const cam = view.controls.cur;
   const near = Math.max(0, 1 - Math.hypot(d.x - cam.x, d.z - cam.z) / 260);
   switch (d.kind) {
+    case 'smash':
+      fx.dust(d.ruins ?? []);
+      break;
     case 'shake':
       view.controls.shake(d.strength * near * 1.4);
       fx.dust(d.ruins ?? []);
@@ -363,9 +370,17 @@ function onDisaster(d) {
   }
 }
 
+/** A dragon breathes fire on a roof: from where it is drawn, in the air. */
+function onDragonFire(d) {
+  const c = game.world.creatures.find((o) => o.id === d.id);
+  if (!c) return;
+  const alt = view.creatures?.track.get(c.id)?.alt ?? 4;
+  view.effects.breath(c.x, view.data.heightAt(c.x, c.z) + alt + 0.8, c.z, d.x, d.z);
+}
+
 /** Chronicle events worth a line in the feed, and those that are bad news. */
-const FEED_KINDS = new Set(['settlement', 'village', 'growth', 'building', 'famine', 'ruin', 'disaster', 'leader', 'kingdom', 'war']);
-const BAD_KINDS = new Set(['famine', 'ruin', 'disaster', 'war']);
+const FEED_KINDS = new Set(['settlement', 'village', 'growth', 'building', 'famine', 'ruin', 'disaster', 'leader', 'kingdom', 'war', 'monster']);
+const BAD_KINDS = new Set(['famine', 'ruin', 'disaster', 'war', 'monster']);
 
 /** Tell the player about new events in the chronicle. */
 function onChronicle() {
@@ -572,6 +587,11 @@ function openSettings() {
     r.checked = r.value === (w?.disasterRate ?? 'normal');
     r.disabled = !w;
   }
+  $('set-monsters-row').classList.toggle('disabled', !w);
+  for (const r of document.querySelectorAll('#set-monsters input')) {
+    r.checked = r.value === (w?.monsterRate ?? 'normal');
+    r.disabled = !w;
+  }
   showModal('settings');
 }
 for (const r of document.querySelectorAll('#set-disasters input')) {
@@ -579,6 +599,13 @@ for (const r of document.querySelectorAll('#set-disasters input')) {
     if (!r.checked || !game.world) return;
     game.world.disasterRate = r.value;
     toast(`Disasters: ${RATE_NAMES[r.value]}`);
+  });
+}
+for (const r of document.querySelectorAll('#set-monsters input')) {
+  r.addEventListener('change', () => {
+    if (!r.checked || !game.world) return;
+    game.world.monsterRate = r.value;
+    toast(`Monsters: ${RATE_NAMES[r.value]}`);
   });
 }
 for (const r of document.querySelectorAll('#set-quality input')) {

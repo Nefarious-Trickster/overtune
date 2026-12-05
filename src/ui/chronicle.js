@@ -11,6 +11,7 @@ const SECTIONS = [
   { key: 'realm', name: 'Realms and rulers', kinds: ['kingdom', 'leader', 'relations', 'era'] },
   { key: 'town', name: 'Towns', kinds: ['settlement', 'village', 'growth', 'building', 'road', 'ruin'] },
   { key: 'disaster', name: 'Disasters', kinds: ['disaster', 'famine', 'death'] },
+  { key: 'monster', name: 'Monsters', kinds: ['monster'] },
 ];
 const SECTION_OF = {};
 for (const s of SECTIONS) for (const k of s.kinds ?? []) SECTION_OF[k] = s.key;

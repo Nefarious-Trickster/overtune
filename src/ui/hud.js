@@ -6,7 +6,7 @@ import { OVERLAYS } from '../render/overlays.js';
 import { SPEEDS, describeDate } from '../sim/simulation.js';
 import { BIOMES, METRES_PER_UNIT, tempToCelsius } from '../sim/biomes.js';
 import { Surface } from '../sim/world.js';
-import { SPECIES, populationCounts } from '../sim/life.js';
+import { SPECIES, MONSTERS, populationCounts } from '../sim/life.js';
 import { BUILDINGS, TIERS, Tier, buildingAt, settlementAt, settlementById, describeTask, housing, growthNeeds, isTended, rankOf } from '../sim/settlements.js';
 import { realmName, rulerTitle, crownOf } from '../sim/realms.js';
 import { warsOf } from '../sim/war.js';
@@ -145,12 +145,14 @@ export class Hud {
       this.fpsTime = 0;
       const counts = populationCounts(w);
       const people = counts.human;
-      const animals = counts.sheep + counts.deer + counts.wolf;
+      const animals = counts.sheep + counts.deer + counts.wolf + counts.fish;
+      const monsters = MONSTERS.reduce((n, k) => n + counts[k], 0);
       const places = w.settlements.filter((st) => st.settled && st.tier !== Tier.RUIN).length;
       const parts = [];
       if (people || animals) parts.push(`${people} ${people === 1 ? 'person' : 'people'}`);
       if (places) parts.push(`${places} ${places === 1 ? 'settlement' : 'settlements'}`);
       if (people || animals) parts.push(`${animals} ${animals === 1 ? 'animal' : 'animals'}`);
+      if (monsters) parts.push(`${monsters} ${monsters === 1 ? 'monster' : 'monsters'}`);
       $('hud-pop').textContent = parts.join(' · ');
       if (this.debug) {
         const s = this.view.stats();
@@ -254,7 +256,8 @@ export class Hud {
     if (near) {
       const sp = SPECIES[near.species];
       const years = Math.floor(near.age / DAYS_PER_YEAR);
-      const doing = describeTask(near) ?? ({ wander: 'Wandering', flee: 'Fleeing', chase: 'Hunting' }[near.state] ?? 'Resting');
+      let doing = describeTask(near) ?? ({ wander: 'Wandering', flee: 'Fleeing', chase: 'Hunting' }[near.state] ?? 'Resting');
+      if (sp.monster) doing = monsterDoing(w, near, doing);
       const rows = [['Kind', near.species === 'human' ? raceOf(near).name : sp.name], ['Age', years < 1 ? 'Newborn' : `${years} ${years === 1 ? 'year' : 'years'}`], ['Doing', near.pause > 0 && !near.task ? 'Resting' : doing]];
       if (near.species === 'human') {
         const home = near.home ? settlementById(w, near.home) : null;
@@ -262,7 +265,10 @@ export class Hud {
         if (home && home.leader === near.id) rows.splice(2, 0, ['Rank', TIERS[home.tier]?.title ?? 'Elder']);
       }
       if (sp.hunter) rows.push(['Hunger', near.hunger > 40 ? 'Starving' : near.hunger > 12 ? 'Hungry' : 'Fed']);
-      const title = near.name ?? sp.name;
+      if (sp.hp > 0) rows.push(['Wounds', near.hp >= sp.hp ? 'Unhurt' : near.hp > sp.hp * 0.6 ? 'Scratched' : near.hp > sp.hp * 0.3 ? 'Wounded' : 'Badly wounded']);
+      if (near.slew) rows.push(['Has killed', String(near.slew)]);
+      if (near.species === 'zombie' && near.name) rows.splice(1, 0, ['Once', near.name]);
+      const title = near.species === 'zombie' ? 'Zombie' : near.name ?? sp.name;
       const key = `c${near.id}` + rows.map((r) => r.join(':')).join('|');
       if (key !== this.inspectKey) {
         this.inspectKey = key;
@@ -324,4 +330,19 @@ export class Hud {
     }
     box.hidden = false;
   }
+}
+
+/** What a monster is up to, in words. */
+function monsterDoing(w, m, doing) {
+  const town = (id) => settlementById(w, id)?.name ?? 'a town';
+  if (m.mode === 'sleep') return 'Sleeping in its lair';
+  if (m.mode === 'raid' && m.species === 'dragon') return `Raiding ${town(m.raid)}`;
+  if (m.mode === 'raid' && m.species === 'troll') return `Smashing its way into ${town(m.raid)}`;
+  if (m.mode === 'raid') return `Raiding ${town(m.raid)}'s stores`;
+  if (m.mode === 'flee') return 'Running for camp';
+  if (m.species === 'ghost') return m.haunt ? `Haunting ${town(m.haunt)}` : 'Drifting';
+  if (m.act === 'rise') return 'Rising from the grave';
+  if (m.state === 'chase') return 'Hunting';
+  if (m.carry) return 'Carrying off stolen food';
+  return doing === 'Wandering' && m.lx !== undefined && m.species !== 'skeleton' && m.species !== 'zombie' ? 'Lurking near its lair' : doing;
 }

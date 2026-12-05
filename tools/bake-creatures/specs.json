@@ -626,6 +626,212 @@
      ]
     }
    }
+  },
+  {
+   "name": "dragon",
+   "species": "dragon",
+   "file": "Dragon.fbx",
+   "height": 1.5,
+   "facing": [
+    "Tail1",
+    "Head"
+   ],
+   "roles": {
+    "Main": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Wings": [
+     "clothB",
+     "#ffffff"
+    ],
+    "Belly": [
+     "fixed",
+     "#c9a45a"
+    ],
+    "Eyes": [
+     "fixed",
+     "#f2c230"
+    ],
+    "Claws": [
+     "fixed",
+     "#2b2622"
+    ]
+   },
+   "clips": {
+    "idle": [
+     "Dragon_Flying",
+     20
+    ],
+    "walk": [
+     "Dragon_Flying",
+     20
+    ],
+    "fight": [
+     "Dragon_Attack",
+     24
+    ],
+    "cheer": [
+     "Dragon_Attack2",
+     20
+    ],
+    "hurt": [
+     "Dragon_Hit",
+     24,
+     false
+    ],
+    "die": [
+     "Dragon_Death",
+     20,
+     false
+    ]
+   }
+  },
+  {
+   "name": "skeleton",
+   "species": "skeleton",
+   "file": "Skeleton.fbx",
+   "height": 0.62,
+   "roles": {
+    "Skeleton": [
+     "clothA",
+     "#ffffff"
+    ]
+   },
+   "clips": {
+    "idle": [
+     "Skeleton_Idle",
+     12
+    ],
+    "walk": [
+     "Skeleton_Running",
+     24
+    ],
+    "fight": [
+     "Skeleton_Attack",
+     24
+    ],
+    "rise": [
+     "Skeleton_Spawn",
+     20,
+     false
+    ],
+    "die": [
+     "Skeleton_Death",
+     20,
+     false
+    ]
+   }
+  },
+  {
+   "name": "spider",
+   "species": "spider",
+   "file": "Spider.fbx",
+   "height": 0.42,
+   "facing": [
+    "Body",
+    "Head"
+   ],
+   "roles": {
+    "Material": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Material.001": [
+     "clothB",
+     "#ffffff"
+    ]
+   },
+   "clips": {
+    "idle": [
+     "Spider_Idle",
+     12
+    ],
+    "walk": [
+     "Spider_Walk",
+     30
+    ],
+    "fight": [
+     "Spider_Attack",
+     24
+    ],
+    "cheer": [
+     "Spider_Jump",
+     24
+    ],
+    "die": [
+     "Spider_Death",
+     20,
+     false
+    ]
+   }
+  },
+  {
+   "name": "goblin",
+   "species": "goblin",
+   "file": "Puglin.glb",
+   "animFiles": [
+    "anims/UAL1_Standard.glb"
+   ],
+   "height": 0.44,
+   "clipSet": "ual",
+   "foldBones": "^(index|middle|pinky|ring|thumb)_|_leaf_|^ball_",
+   "simplify": 0.4,
+   "simplifyError": 0.03,
+   "roles": {
+    "MI_Puglin": [
+     "clothA",
+     "#ffffff"
+    ]
+   },
+   "meshRoles": {
+    "Puglin_Stick": {
+     "*": [
+      "fixed",
+      "#6a4a2a"
+     ]
+    },
+    "Puglin_Tusks": {
+     "*": [
+      "fixed",
+      "#e8e0c8"
+     ]
+    }
+   }
+  },
+  {
+   "name": "fish",
+   "species": "fish",
+   "file": "Fish1.fbx",
+   "height": 0.12,
+   "facing": [
+    "Tail",
+    "Face"
+   ],
+   "roles": {
+    "Top": [
+     "clothA",
+     "#ffffff"
+    ],
+    "Bottom": [
+     "fixed",
+     "#d8e0d0"
+    ],
+    "Fins": [
+     "clothB",
+     "#ffffff"
+    ]
+   },
+   "clips": {
+    "idle": [
+     "Swim",
+     14
+    ],
+    "walk": [
+     "Swim",
+     24
+    ]
+   }
   }
  ]
 }

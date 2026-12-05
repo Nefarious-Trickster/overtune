@@ -91,6 +91,8 @@ export class World {
     /** Disasters under way (see disasters.js), and how often nature sends them. */
     this.events = [];
     this.disasterRate = 'normal';
+    /** How often monsters come out of the wilds: a key of RATES in disasters.js. */
+    this.monsterRate = 'normal';
   }
 
   index(x, z) {
@@ -190,6 +192,7 @@ export class World {
       armies: this.armies,
       events: this.events,
       disasterRate: this.disasterRate,
+      monsterRate: this.monsterRate,
     };
   }
 
@@ -212,6 +215,7 @@ export class World {
     this.armies = meta.armies ?? [];
     this.events = meta.events ?? [];
     this.disasterRate = meta.disasterRate ?? 'normal';
+    this.monsterRate = meta.monsterRate ?? 'normal';
   }
 
   /**

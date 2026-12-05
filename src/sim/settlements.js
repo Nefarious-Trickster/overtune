@@ -528,6 +528,7 @@ export function describeTask(c) {
     case 'idle': return t.gx !== undefined && t.phase === 'work' ? 'Talking with neighbours' : 'Resting';
     case 'move': return 'Travelling to a new home';
     case 'war': return c.act === 'sword' ? 'Fighting' : 'Marching to war';
+    case 'defend': return c.act === 'sword' ? 'Fighting a monster' : 'Going out against a monster';
     default: return 'Resting';
   }
 }
@@ -1450,7 +1451,7 @@ export class SettlementSystem {
     if (dead.size > 400) for (const [k, d] of dead) if (world.day - d > 5) dead.delete(k);
     for (const c of world.creatures) {
       const t = c.task;
-      if (!t || c.species !== 'human' || t.kind === 'war') continue;
+      if (!t || c.species !== 'human' || t.kind === 'war' || t.kind === 'defend') continue;
       // Time away from home, walking included: what a trip brings back is paid by the day.
       t.days = (t.days ?? 0) + days;
       if (t.kind === 'catch' && t.phase === 'go') {
@@ -2790,6 +2791,8 @@ export class SettlementSystem {
   assign(world, s, c, rand) {
     const range = workRange(s);
     const house = c.house !== undefined ? s.buildings.find((b) => b.id === c.house && b.built >= 1) : null;
+    // A monster about: stay indoors until it has gone.
+    if (c.afraid > world.day && house) return this.goIn(world, c, house);
     if (!isAdult(c)) {
       // Children play about their own door or in the square, and go home in between.
       if (house && (rand() < 0.35 || dist2(house, c.x, c.z) > 64)) return this.goIn(world, c, house);

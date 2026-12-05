@@ -157,6 +157,18 @@ export class Effects {
     this.puffs.push({ mesh, life, max: life, size });
   }
 
+  /** A gout of dragon fire, from the beast's jaws down onto a roof. */
+  breath(fx, fy, fz, x, z) {
+    const y = Math.max(0, this.view.data.heightAt(x, z));
+    for (let k = 0; k <= 7; k++) {
+      const f = k / 7;
+      const px = fx + (x - fx) * f;
+      const pz = fz + (z - fz) * f;
+      const py = fy + (y - fy) * f - Math.sin(f * Math.PI) * 0.6;
+      this.puff(px, py, pz, k < 3 ? 0xffe08a : k < 6 ? 0xff8a2a : 0xd8401a, 0.5 + f * 1.4, 0.35 + f * 0.5);
+    }
+  }
+
   /** A shaft of light from above, for smiting. */
   smite(x, z, radius) {
     const y = Math.max(0, this.view.data.heightAt(x, z));

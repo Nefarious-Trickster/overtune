@@ -36,6 +36,19 @@ const SWATCHES = {
   banner: BANNERS,
   // The plague-stricken go pale and grey-green.
   sick: ['#a8b490'],
+  fish: ['#cc5b3d', '#6a8aa8', '#c8a040', '#7a9a7a', '#b8b8c0', '#4a6a8a'],
+  fishFin: ['#cca766', '#a8c0d0', '#e0c080'],
+  goblin: ['#6f8f3e', '#5f7f36', '#839a52', '#56703a', '#7a8a46'],
+  skeleton: ['#e6dcc4', '#d8cdb0', '#efe6d2', '#c8bca0'],
+  spider: ['#2a2420', '#3a3028', '#1e1e22', '#4a3a2a'],
+  spiderMark: ['#7a1010', '#a06010', '#5a1a3a'],
+  dragon: ['#8a2418', '#2e5a2a', '#2a2a30', '#8a6a20', '#3a4a7a'],
+  dragonWing: ['#5a1a14', '#1e3a1c', '#1a1a1e', '#6a4a14', '#283458'],
+  zombieSkin: ['#8a9a7a', '#7a8a6e', '#9aa088', '#6e7a62'],
+  rags: ['#5a5244', '#4a4438', '#6a5e4a', '#3e3a32', '#5e4a3a'],
+  trollSkin: ['#7a8a6a', '#6a7a70', '#8a8a76', '#5e6e5a'],
+  trollHide: ['#4a3a2a', '#5a4630', '#3a3026'],
+  ghost: ['#cfe0ff'],
 };
 
 const PALETTE = [];
@@ -76,6 +89,39 @@ function coloursFor(c, out) {
     case 'deer':
       out[0] = out[1] = 0;
       out[2] = out[3] = pick('deer', s >> 3);
+      break;
+    case 'fish':
+      out[0] = out[1] = 0;
+      out[2] = pick('fish', s >> 3);
+      out[3] = pick('fishFin', s >> 5);
+      break;
+    case 'spider':
+      out[0] = out[1] = 0;
+      out[2] = pick('spider', s >> 3);
+      out[3] = pick('spiderMark', s >> 5);
+      break;
+    case 'dragon': {
+      const k = (s >> 3) % SWATCHES.dragon.length;
+      out[0] = out[1] = 0;
+      out[2] = SLOT.dragon + k;
+      out[3] = SLOT.dragonWing + k;
+      break;
+    }
+    // The walking dead, trolls and ghosts wear people's bodies.
+    case 'zombie':
+      out[0] = pick('zombieSkin', s >> 2);
+      out[1] = pick('hair', s >> 5);
+      out[2] = pick('rags', s >> 8);
+      out[3] = pick('rags', s >> 12);
+      break;
+    case 'troll':
+      out[0] = pick('trollSkin', s >> 2);
+      out[1] = pick('orcHair', s >> 5);
+      out[2] = pick('trollHide', s >> 8);
+      out[3] = pick('trollHide', s >> 12);
+      break;
+    case 'ghost':
+      out[0] = out[1] = out[2] = out[3] = SLOT.ghost;
       break;
     default:
       out[0] = out[1] = 0;
@@ -130,12 +176,12 @@ function skinShader(shader) {
     .replace('#include <skinning_vertex>', 'transformed = (gSkin * vec4(transformed, 1.0)).xyz;');
 }
 
-function makeMaterials(texture) {
+function makeMaterials(texture, ghost = false) {
   const palette = PALETTE.map((c) => new THREE.Vector3(c.r, c.g, c.b));
   const material = litMaterial(
-    { vertexColors: true },
+    ghost ? { vertexColors: true, transparent: true, opacity: 0.4, depthWrite: false, emissive: new THREE.Color('#4a6a9a'), emissiveIntensity: 0.8 } : { vertexColors: true },
     {
-      key: 'creature',
+      key: ghost ? 'creature-ghost' : 'creature',
       brushScale: 4,
       grain: 0.05,
       extra: (shader) => {
@@ -225,13 +271,16 @@ export function loadCreatureModels(url = assetUrl('assets/creatures.json')) {
 // ---------------------------------------------------------------- behaviour
 
 /** Ground speed (world units a second) at which each walk plays at normal rate. */
-const STRIDE = { human: 0.42, sheep: 0.38, deer: 0.5, wolf: 0.6 };
+const STRIDE = { human: 0.42, sheep: 0.38, deer: 0.5, wolf: 0.6, fish: 0.35, goblin: 0.36, troll: 0.7, spider: 0.8, skeleton: 0.55, zombie: 0.22, ghost: 0.3, dragon: 3 };
+/** Monsters drawn bigger than the model they share. */
+const SCALE = { troll: 1.75, dragon: 1.8 };
 const RUN_STRIDE = { deer: 1.7 };
 const FADE = 0.22;
 
 const HUMANS = ['folk_m1', 'folk_f1', 'folk_m2', 'folk_f2'];
 
 function modelNameFor(c) {
+  if (c.species === 'zombie' || c.species === 'troll' || c.species === 'ghost') return HUMANS[c.seed % HUMANS.length];
   if (c.species === 'human') {
     const name = HUMANS[c.seed % HUMANS.length];
     // Dwarf men all wear beards.
@@ -244,6 +293,8 @@ function modelNameFor(c) {
 function chooseClip(c, t, model) {
   const clips = model.clips;
   const speed = t.speed;
+  // A dragon asleep in its lair lies curled on the ground.
+  if (c.mode === 'sleep' && c.species === 'dragon' && clips.die) return ['die', 1];
   if (speed > 0.02) {
     t.rest = 0;
     if (clips.run && (c.state === 'flee' || speed > RUN_STRIDE[c.species] * 0.55)) return ['run', speed / RUN_STRIDE[c.species]];
@@ -413,10 +464,24 @@ export class CreatureView {
     return b ?? this.batch(name);
   }
 
+  /** Ghosts, drawn see-through on a person's body. */
+  ghostBatch(name) {
+    const key = `${name}:ghost`;
+    let b = this.batches[key];
+    if (!b && this.models?.[name]) {
+      const m = this.models[name];
+      m.ghost ??= { ...m, ...makeMaterials(m.texture, true) };
+      b = this.batches[key] = new ModelBatch(m.ghost, this.group, false, true);
+    }
+    return b;
+  }
+
   /** A creature has died: keep its body for a moment. */
   die(c, cause) {
     const t = this.track.get(c.id);
     this.track.delete(c.id);
+    // Ghosts fade; fish are gone beneath the water.
+    if (c.species === 'ghost' || c.species === 'fish') return;
     if (this.corpses.length > 120) this.corpses.shift();
     this.corpses.push({ c: { ...c }, cause, t: 0, from: t ? { clip: t.clip, time: t.time } : null, spin: Math.random() < 0.5 ? 1 : -1 });
   }
@@ -459,7 +524,7 @@ export class CreatureView {
         continue;
       }
       const name = modelNameFor(c);
-      const batch = d2 > near2 ? this.farBatch(name) : this.batch(name);
+      const batch = c.species === 'ghost' ? this.ghostBatch(name) : d2 > near2 ? this.farBatch(name) : this.batch(name);
       if (!batch) continue;
       const model = batch.model;
       seen.add(c.id);
@@ -487,7 +552,7 @@ export class CreatureView {
       t.fade = Math.max(0, t.fade - step / FADE);
       t.born = Math.min(1, t.born + step * 2.5);
 
-      const [a0, a1, fa] = frameAt(model.clips[clip], t.time, true);
+      const [a0, a1, fa] = frameAt(model.clips[clip], t.time, model.clips[clip].loop !== false);
       rows[0] = a0;
       rows[1] = a1;
       mix[0] = fa;
@@ -503,8 +568,14 @@ export class CreatureView {
       const young = c.age < DAYS_PER_YEAR * (c.species === 'human' ? 16 : 1.5)
         ? 0.55 + 0.45 * Math.min(1, c.age / (DAYS_PER_YEAR * (c.species === 'human' ? 16 : 1.5)))
         : 1;
-      const k = young * (0.94 + (c.seed % 97) / 800) * (0.3 + 0.7 * t.born);
-      p.set(c.x, this.data.heightAt(c.x, c.z), c.z);
+      const k = young * (0.94 + (c.seed % 97) / 800) * (0.3 + 0.7 * t.born) * (SCALE[c.species] ?? 1);
+      p.set(c.x, this.data.heightAt(c.x, c.z) + lift(c, t, step), c.z);
+      if (c.species === 'fish') {
+        // Under the water, out of sight, but now and then one leaps.
+        const period = 7 + (c.seed % 9);
+        const u = ((t.time + (c.seed % 97) * 0.37) % period) / 0.8;
+        p.y = -0.22 - (c.seed % 5) * 0.04 + (u < 1 ? Math.sin(u * Math.PI) * 0.55 : 0);
+      }
       q.setFromAxisAngle(up, c.dir);
       if (c.race) {
         const r = raceOf(c);
@@ -557,7 +628,7 @@ export class CreatureView {
       }
       const sink = Math.max(0, d.t - LIE) / SINK;
       const young = c.age < DAYS_PER_YEAR * 1.5 && c.species !== 'human' ? 0.7 : 1;
-      const k = young * (0.94 + (c.seed % 97) / 800);
+      const k = young * (0.94 + (c.seed % 97) / 800) * (SCALE[c.species] ?? 1);
       // Fall onto one side about the line the body faces along.
       fwd.set(Math.sin(c.dir), 0, Math.cos(c.dir));
       tilt.setFromAxisAngle(fwd, fall * (Math.PI / 2) * 0.92 * d.spin);
@@ -575,6 +646,17 @@ export class CreatureView {
     for (const b of Object.values(this.batches)) b.mesh?.dispose();
     this.scene.remove(this.group);
   }
+}
+
+/** How far above the ground a creature is drawn: dragons fly, ghosts float. */
+function lift(c, t, step) {
+  if (c.species === 'dragon') {
+    const want = c.mode === 'sleep' ? 0 : c.state === 'chase' ? 1.2 : c.mode === 'raid' ? 4.5 : 7;
+    t.alt = (t.alt ?? want) + (want - (t.alt ?? want)) * Math.min(1, step * 0.8);
+    return t.alt;
+  }
+  if (c.species === 'ghost') return 0.15 + Math.sin(t.time * 1.7 + c.seed) * 0.07;
+  return 0;
 }
 
 function smooth(x) {
