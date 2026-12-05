@@ -126,6 +126,7 @@ export function traceStreet(world, s, x, z, a, len, { taken = null, fields = fal
       const i = cell(world, nx, nz);
       if (world.surface[i] & block) continue;
       if (taken?.(nx, nz)) continue;
+      if (world.wallMask?.[i]) continue;
       if (!inTerritory(world, s, nx, nz, 1.5)) continue;
       // Do not double back on the street itself.
       if (pts.length > 3 && pts.slice(0, -3).some(([qx, qz]) => dist(qx, qz, nx, nz) < 1.6)) continue;
@@ -460,7 +461,10 @@ export function wallLine(world, s, { margin = 1.6, min = 6, radius = (b) => b.r 
 export function gatesOn(line, streets) {
   const gates = [];
   const N = line.pts.length;
-  for (const st of streets) {
+  // Only main streets and the roads out get a gate, and gates stand well apart:
+  // lanes end at the wall.
+  const ranked = streets.filter((st) => st.kind === 'main' || st.kind === 'track').sort((p, q) => (p.kind === 'main' ? 0 : 1) - (q.kind === 'main' ? 0 : 1));
+  for (const st of ranked) {
     const p = st.pts;
     for (let k = 0; k < p.length - 1; k++) {
       let hit = null;
@@ -471,7 +475,7 @@ export function gatesOn(line, streets) {
         if (x) hit = { k: j, x: +x[0].toFixed(2), z: +x[1].toFixed(2) };
       }
       if (hit) {
-        if (!gates.some((g) => dist(g.x, g.z, hit.x, hit.z) < 3)) gates.push(hit);
+        if (!gates.some((g) => dist(g.x, g.z, hit.x, hit.z) < 10)) gates.push(hit);
         break;
       }
     }

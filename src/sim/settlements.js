@@ -202,7 +202,7 @@ const WISHES = [
   ['stones', 1, 5, () => 1, 10],
   ['pen', 1, 5, (p) => 1 + Math.floor(p / 60), 12],
   ['farmhouse', 2, 5, (p) => Math.ceil(p / 24), 0],
-  ['well', 2, 5, (p) => 1 + Math.floor(p / 60), 0],
+  ['well', 2, 5, (p) => Math.min(5, 1 + Math.floor(p / 220)), 0],
   ['smithy', 2, 5, () => 1, 16],
   ['barn', 2, 5, (p) => Math.ceil(p / 50), 20],
   ['hall', 2, 5, () => 1, 22],
@@ -617,6 +617,8 @@ function planSite(world, s, type, rand) {
   const def = BUILDINGS[type];
   const r = def.radius;
   let zone = def.zone ?? 'home';
+  // One well in the square; any more stand among the houses, beside the street.
+  if (type === 'well' && s.buildings.some((b) => b.type === 'well')) zone = 'home';
   if (zone === 'square') {
     // In the square if there is room, else on the main street near it.
     const sq = squareSite(world, s, type, rand);
@@ -675,7 +677,8 @@ function squareSite(world, s, type, rand) {
       const a = rand() * Math.PI * 2;
       const x = s.x + Math.cos(a) * ring;
       const z = s.z + Math.sin(a) * ring;
-      if (plotOk(world, s, x, z, r, { road: false })) return { type, x, z, rot: Math.atan2(s.x - x, s.z - z), built: 0 };
+      // In the square, but clear of the streets that meet there.
+      if (plotOk(world, s, x, z, r, { road: false }) && !onRoad(world, x, z, r + 0.5)) return { type, x, z, rot: Math.atan2(s.x - x, s.z - z), built: 0 };
     }
   }
   return null;
@@ -910,6 +913,14 @@ function growStreets(world, s, rand, sim, sys = null) {
   const opts = { taken, fields: true, built: false };
   // Small places keep their fields; a town, short of room, builds over the nearest.
   const laneOpts = { taken, fields: rank >= 3, built: false };
+  // A town fills in, ring by ring, rather than stringing out along its main streets.
+  const reach = mainReach(s);
+  const extent = (st) => Math.hypot(st.pts[st.pts.length - 1][0] - s.x, st.pts[st.pts.length - 1][1] - s.z);
+  const rings = s.streets.filter((st) => st.ring).map((st) => st.ring);
+  const nextRing = RING_FIRST + RING_STEP * new Set(rings).size;
+  if (rank >= 3 && radial.length >= 3 && nextRing < reach - 2 && radial.filter((st) => extent(st) > nextRing + 2).length >= 2 && rand() < 0.7) {
+    if (ringStreet(world, s, nextRing, laneOpts, sim, sys)) return true;
+  }
   const roll = rand();
   if (radial.length < wantMains && roll < 0.5) {
     // Another main street, in the widest gap between the others.
@@ -943,6 +954,8 @@ function growStreets(world, s, rand, sim, sys = null) {
     for (const st of [...mains].sort((p, q) => p.pts.length - q.pts.length)) {
       // One that could not go on is tried again a year later: the town's ground grows.
       if (st.end && world.day - st.end < DAYS_PER_YEAR) continue;
+      // No further out than the town's size calls for.
+      if (extent(st) > reach) continue;
       const n = st.pts.length;
       const [ax, az] = st.pts[n - 2];
       const [bx, bz] = st.pts[n - 1];
@@ -1001,6 +1014,60 @@ function growStreets(world, s, rand, sim, sys = null) {
     return true;
   }
   return false;
+}
+
+/** Is a point inside a closed line (a wall's course)? */
+function insidePolygon(pts, x, z) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, zi] = pts[i];
+    const [xj, zj] = pts[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+const RING_FIRST = 9;
+const RING_STEP = 7.5;
+
+/** How far out main streets reach: with the square root of the people, so a town stays round. */
+function mainReach(s) {
+  return 12 + Math.sqrt(s.pop ?? 0) * 1.7;
+}
+
+/**
+ * A ring street round the middle at radius R, as lanes between whatever is in the
+ * way: houses then line both sides of it, and the town fills in round and close.
+ */
+function ringStreet(world, s, R, opts, sim, sys) {
+  const step = 1.2 / R;
+  const n = Math.ceil((Math.PI * 2) / step);
+  // Start where the first main street leaves, so the first run joins it.
+  const start = (s.streets.find((st) => st.kind === 'main' && !st.fork)?.a ?? 0) + step / 2;
+  const runs = [];
+  let run = [];
+  for (let k = 0; k <= n; k++) {
+    const a = start + k * step;
+    const x = s.x + Math.cos(a) * R;
+    const z = s.z + Math.sin(a) * R;
+    const i = cellOf(world, x, z);
+    const ok = buildable(world, x, z, 0.75) && !(world.wallMask?.[i]) && !opts.taken?.(x, z) && inTerritory(world, s, x, z, 1.5) && (opts.fields || !(world.surface[i] & Surface.FIELD));
+    if (ok) run.push([+x.toFixed(2), +z.toFixed(2)]);
+    if (!ok || k === n) {
+      if (run.length >= 5) runs.push(run);
+      run = [];
+    }
+  }
+  if (!runs.length) return false;
+  const rank = rankOf(s);
+  for (const pts of runs) {
+    const st = { kind: 'lane', ring: R, pts };
+    takeFields(world, s, st, sim);
+    clearFor(world, s, st, sim, sys);
+    s.streets.push(st);
+    paveStreet(world, st, sim, rank >= 4);
+  }
+  return true;
 }
 
 /** Fields a new street runs through, and in a town those where its houses will stand, are given up to the town. */
@@ -1752,7 +1819,8 @@ export class SettlementSystem {
       if (rand() < 0.2) {
         const crowded = s.pop > housing(s) ? 1.8 : 1;
         const water = count('well') || count('fountain') ? 0.7 : 1;
-        const p = RULES.sickness * 5 * crowded * water;
+        // Big places breed sickness: towns and cities lose more than villages.
+        const p = RULES.sickness * 5 * crowded * water * (1 + s.pop / 250);
         const sick = people.filter((c) => rand() < p * (c.age < 5 * DAYS_PER_YEAR ? 2.5 : c.age > RULES.elderAge ? 2 : 1));
         if (sick.length) killWhere(world, sim, (c) => sick.includes(c), 'sickness');
       }
@@ -1780,7 +1848,8 @@ export class SettlementSystem {
       const foodDays = s.food / Math.max(1, s.pop);
       // Children, when there is food and room.
       const tavern = s.buildings.some((b) => b.type === 'tavern' && b.built >= 1 && isTended(world, b));
-      const births = RULES.birth * (count('well') || count('fountain') ? 1.15 : 1) * (tavern ? 1.15 : 1);
+      // Town families are smaller than country ones.
+      const births = (RULES.birth * (count('well') || count('fountain') ? 1.15 : 1) * (tavern ? 1.15 : 1)) / (1 + s.pop / 500);
       if (foodDays > RULES.birthFood * (1 + Math.max(0, rankOf(s)) * 0.45) && s.pop < homes && kids < adults.length * 1.2 && rand() < adults.length * births) {
         const mother = adults[Math.floor(rand() * adults.length)];
         const child = spawnCreature(world, 'human', mother.x + (rand() - 0.5) * 0.4, mother.z + (rand() - 0.5) * 0.4, rand);
@@ -1802,6 +1871,7 @@ export class SettlementSystem {
       // Once a year, at its own time: roads to the neighbours, and who rules whom.
       const yearly = (world.day + s.id * 37) % DAYS_PER_YEAR === 0;
       if (yearly) this.realm(world, sim, s);
+      if (yearly && rankOf(s) >= 3) this.outgrowWalls(world, sim, s);
       if (rankOf(s) >= 2 && (world.day + s.id * 37) % Math.floor(DAYS_PER_YEAR / 2) === 0) roadToNeighbour(world, s, sim);
       if (s.liege && (world.day + s.id) % 30 === 0) this.tribute(world, s);
       if ((world.day + s.id) % 5 === 0) this.house(world, s, people);
@@ -2104,6 +2174,24 @@ export class SettlementSystem {
   }
 
   /** A crowded settlement sends a band off to start again elsewhere. */
+  /**
+   * A town that has spread well past its walls pulls them down, once it can pay
+   * for new ones; the new walls go round the town as it now stands.
+   */
+  outgrowWalls(world, sim, s) {
+    const wall = s.buildings.find((b) => b.type === 'walls' && b.line && b.built >= 1);
+    if (!wall) return;
+    const homes = s.buildings.filter((b) => BUILDINGS[b.type].homes > 0 && BUILDINGS[b.type].zone !== 'farm' && b.built >= 1);
+    if (homes.length < 12) return;
+    const outside = homes.filter((b) => !insidePolygon(wall.line, b.x, b.z)).length;
+    if (outside / homes.length < 0.4) return;
+    // Room for the new walls' stone, at least as much again as the old ones took.
+    if (s.stone < (wall.cost?.stone ?? 200) * 1.6) return;
+    this.removeBuilding(world, sim, s, wall);
+    world.record('growth', `${s.name} has outgrown its walls, and pulls them down to build further out.`);
+    sim?.emit('chronicle');
+  }
+
   split(world, sim, s, adults, rand, hungry = false) {
     if (adults.length < (hungry ? 6 : 10)) return;
     const a = rand() * Math.PI * 2;
