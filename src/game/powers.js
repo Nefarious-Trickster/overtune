@@ -120,7 +120,7 @@ export const POWERS = [
     brush: { min: 4, max: 30, value: 10 },
     every: 0.3,
     apply(ctx, hit, size) {
-      addRain(ctx.world, hit.x, hit.z, size, 14);
+      addRain(ctx.world, hit.x, hit.z, size, 40);
       return true;
     },
   },

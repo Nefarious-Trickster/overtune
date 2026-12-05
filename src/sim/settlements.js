@@ -28,7 +28,7 @@ import { Surface } from './world.js';
 import { DAYS_PER_YEAR, describeDate } from './simulation.js';
 import { spawnCreature, walkable, killWhere, personName } from './life.js';
 import { naturalFlora } from './terraform.js';
-import { STREET_HALF, levelGround, traceStreet, paveStreet, plotsAlong, wallLine, gatesOn, distToWall, inTerritory, buildable, findRoad, cellsToPoints, routeThrough, nearestOnStreets, slopeAt, clearLine } from './townplan.js';
+import { STREET_HALF, levelGround, traceStreet, paveStreet, plotsAlong, wallLine, gatesOn, distToWall, inTerritory, buildable, findRoad, cellsToPoints, routeThrough, nearestOnStreets, slopeAt, clearLine, rebuildWallMask, crossesWall, gateRoute } from './townplan.js';
 
 export const Tier = Object.freeze({ CAMP: 'camp', HAMLET: 'hamlet', VILLAGE: 'village', TOWN: 'town', CITY: 'city', KINGDOM: 'kingdom', RUIN: 'ruin' });
 
@@ -49,15 +49,15 @@ export const TIERS = {
     needs: { pop: 18, food: 30, wood: 40, built: ['storehouse', 'stones'] },
   },
   town: {
-    name: 'Town', era: 'Early kingdom age', rank: 3, range: 20, radius: [8, 2.1], fieldsPer: 5, split: 140, stoneCap: 300, title: 'Lord',
+    name: 'Town', era: 'Early kingdom age', rank: 3, range: 22, radius: [8, 2.1], fieldsPer: 5, split: 360, stoneCap: 300, title: 'Lord',
     needs: { pop: 40, food: 30, stone: 60, built: ['hall', 'well', 'smithy'] },
   },
   city: {
-    name: 'City', era: 'Medieval age', rank: 4, range: 24, radius: [9, 2.3], fieldsPer: 5, split: 340, stoneCap: 700, title: 'Lord',
+    name: 'City', era: 'Medieval age', rank: 4, range: 28, radius: [9, 2.3], fieldsPer: 5, split: 1100, stoneCap: 700, title: 'Lord',
     needs: { pop: 90, food: 30, stone: 150, built: ['market', 'mill', 'chapel', 'palisade'] },
   },
   kingdom: {
-    name: 'Kingdom', era: 'Medieval age', rank: 5, range: 28, radius: [10, 2.4], fieldsPer: 5, split: 560, stoneCap: 1500, title: 'King',
+    name: 'Kingdom', era: 'Medieval age', rank: 5, range: 34, radius: [10, 2.4], fieldsPer: 5, split: 2400, stoneCap: 1500, title: 'King',
     needs: { pop: 170, food: 30, stone: 300, built: ['keep', 'walls', 'temple'], vassals: 2 },
   },
 };
@@ -85,8 +85,12 @@ export const RULES = {
   birth: 0.3 / DAYS_PER_YEAR,
   /** Days of food in store before a family will have a child. */
   birthFood: 45,
-  /** Chance per person per day of starving while the stores are empty. */
-  starve: 1 / 70,
+  /** Days of empty stores that people get through on short rations. */
+  hungerDays: 30,
+  /** Added chance per person per day of starving, for each day of hunger beyond that. */
+  starve: 1 / 3000,
+  /** Chance per person per day of dying of sickness or a mishap. */
+  sickness: 1 / (DAYS_PER_YEAR * 600),
   /** Old names for the first two thresholds, kept for tools and tests. */
   villagePop: 8,
   hallPop: 22,
@@ -94,6 +98,8 @@ export const RULES = {
   tended: 16,
   /** Ruins crumble away after this long. */
   ruinYears: 14,
+  /** A city or kingdom rules settlements this many cells away. */
+  realmReach: 380,
 };
 
 /**
@@ -140,9 +146,14 @@ export const BUILDINGS = {
 };
 
 /** Food a trip brings home, by kind of work (before the season and the land). */
-const YIELD = { forage: 120, fish: 130, farm: 190, deer: 230, sheep: 170, wood: 30, stone: 24 };
+const YIELD = { deer: 230, sheep: 170 };
+/**
+ * What a day away at work brings home, walking there and back included, so
+ * a farther field costs time and not food. In person-days of food, or loads.
+ */
+const PER_DAY = { forage: 4.2, fish: 5, farm: 7.5, wood: 3.6, stone: 2.4 };
 /** Days spent working once there. */
-const WORK_DAYS = { forage: 2, fish: 2.5, farm: 3, wood: 2.5, stone: 3, build: 3, idle: 3, play: 3, tend: 4, home: 5, visit: 2.5 };
+const WORK_DAYS = { forage: 2, fish: 2.5, farm: 3, wood: 2.5, stone: 3, build: 3, idle: 3, play: 3, tend: 4, home: 5, visit: 2.5, herd: 4 };
 /** Harvest by season: spring, summer, autumn, winter. */
 const FORAGE_SEASON = [0.8, 1.1, 1.25, 0.35];
 const FARM_SEASON = [0.55, 0.9, 1.6, 0.12];
@@ -265,6 +276,28 @@ export function buildingAt(world, x, z) {
 /** A building's footprint radius: castles grow, so theirs is their own. */
 export function radiusOf(b) {
   return b.r ?? BUILDINGS[b.type]?.radius ?? 1;
+}
+
+/** Sheep a pen holds. */
+const PEN_FLOCK = 8;
+
+/** Make a sheep one of a pen's flock. */
+function keepIn(o, pen, s) {
+  o.pen = pen.id;
+  o.owner = s.id;
+  o.px = pen.x;
+  o.pz = pen.z;
+  o.pr = radiusOf(pen);
+}
+
+/** A kept sheep goes back to the wild. */
+function setFree(o) {
+  for (const k of ['pen', 'owner', 'px', 'pz', 'pr', 'lead']) delete o[k];
+}
+
+/** How far people go to work: further as the place grows past its walls. */
+export function workRange(s) {
+  return (TIERS[s.tier] ?? TIERS.camp).range + Math.max(0, Math.sqrt(s.pop ?? 0) - 10) * 0.9;
 }
 
 /** Ground a building keeps clear around it, for one that will grow. */
@@ -514,6 +547,8 @@ function findSite(world, s, type, rand, sim, sys = null) {
     if (site) return site;
     // No plot is free: the streets grow, and the next try may find one.
     growStreets(world, s, rand, sim, sys);
+    // New streets that reach a wall get a gate in it.
+    for (const b of s.buildings) if (b.line) b.gates = gatesOn({ pts: b.line }, s.streets);
     return planSite(world, s, type, rand);
   }
   const r = def.radius;
@@ -629,7 +664,7 @@ function resourceHere(world, kind, x, z) {
 function resourceSite(world, s, type, rand) {
   const def = BUILDINGS[type];
   const kind = def.zone === 'shore' ? 'shore' : def.zone;
-  const range = (TIERS[s.tier] ?? TIERS.camp).range + (kind === 'stone' ? 10 : 2);
+  const range = workRange(s) + (kind === 'stone' ? 10 : 2);
   const r = def.radius;
   let best = null;
   let bd = Infinity;
@@ -724,7 +759,8 @@ function ringSite(world, s, type) {
   };
   const others = world.settlements.flatMap((o) => (o === s ? [] : o.buildings.filter((b) => b.line)));
   const avoid = (x, z) => others.some((b) => Math.abs(b.x - x) < 80 && Math.abs(b.z - z) < 80 && distToWall(b, x, z) < 2.5);
-  const line = wallLine(world, s, { margin: stone ? 2.4 : 1.7, min: stone ? 9 : 6, radius: radiusOf, within, avoid });
+  const solids = s.buildings.filter((b) => !BUILDINGS[b.type].ring && b.type !== 'campfire').map((b) => ({ x: b.x, z: b.z, r: claimOf(b) }));
+  const line = wallLine(world, s, { margin: stone ? 2.4 : 1.7, min: stone ? 9 : 6, radius: radiusOf, within, avoid, solids });
   const gates = gatesOn(line, s.streets ?? []);
   let len = 0;
   const N = line.pts.length;
@@ -1093,10 +1129,34 @@ export class SettlementSystem {
     for (const c of world.creatures) {
       const t = c.task;
       if (!t || c.species !== 'human') continue;
+      // Time away from home, walking included: what a trip brings back is paid by the day.
+      t.days = (t.days ?? 0) + days;
+      if (t.kind === 'catch' && t.phase === 'go') {
+        byId ??= new Map(world.creatures.map((o) => [o.id, o]));
+        const sheep = byId.get(t.prey);
+        const home = settlementById(world, c.home);
+        const pen = home?.buildings.find((b) => b.id === t.pen);
+        if (!sheep || sheep.pen !== undefined || !pen || t.days > 30) {
+          c.state = 'work';
+          c.prey = undefined;
+          this.goHome(world, c, null);
+          continue;
+        }
+        if (dist2(sheep, c.x, c.z) < 0.8) {
+          // Caught: a rope round its neck, and it is led home to the pen.
+          keepIn(sheep, pen, home);
+          sheep.lead = c.id;
+          sheep.state = 'wander';
+          c.prey = undefined;
+          c.state = 'work';
+          const [x, z] = doorOf(pen, 0.4);
+          this.send(world, c, 'herd', x, z, { pen: pen.id, fx: pen.x, fz: pen.z, home: true });
+        }
+        continue;
+      }
       if (t.kind === 'hunt' && t.phase === 'go') {
         byId ??= new Map(world.creatures.map((o) => [o.id, o]));
         const prey = byId.get(t.prey);
-        t.days += days;
         if (!prey || t.days > 30) {
           this.goHome(world, c, null);
           continue;
@@ -1115,7 +1175,15 @@ export class SettlementSystem {
       if (t.stuck === 2 && !t.detour) {
         // Blocked by water or a cliff: find a way round, over the land.
         t.detour = true;
-        const cells = findRoad(world, c.x, c.z, t.x, t.z, 6000);
+        // A wall in the way: through the nearest gate that serves.
+        const via = world.wallCells?.length ? gateRoute(world, c.x, c.z, t.x, t.z) : null;
+        if (via) {
+          t.stuck = 0;
+          c.route = via;
+          [c.tx, c.tz] = c.route.shift();
+          continue;
+        }
+        const cells = findRoad(world, c.x, c.z, t.x, t.z, 8000);
         if (cells && cells.length > 1) {
           t.stuck = 0;
           c.route = cellsToPoints(world, cells).slice(1);
@@ -1184,28 +1252,30 @@ export class SettlementSystem {
     const season = Math.floor(describeDate(world.day).dayOfYear / (DAYS_PER_YEAR / 4));
     const rand = this.rand;
     const i = cellOf(world, t.x, t.z);
+    // Days away: there and at work, and as long again to walk back.
+    const away = Math.max(WORK_DAYS[t.kind] ?? 2, (t.days ?? 0) * 2 - (WORK_DAYS[t.kind] ?? 2));
     switch (t.kind) {
       case 'forage': {
         const q = t.quality ?? 1;
         const fresh = this.freshness(world, s, i);
         this.markPicked(world, s, i);
-        this.goHome(world, c, { food: YIELD.forage * q * fresh * FORAGE_SEASON[season] * workBoost(world, s, 'forage') * (0.85 + rand() * 0.3) });
+        this.goHome(world, c, { food: PER_DAY.forage * away * q * fresh * FORAGE_SEASON[season] * workBoost(world, s, 'forage') * (0.85 + rand() * 0.3) });
         return;
       }
       case 'fish': {
         const fresh = this.freshness(world, s, i);
         this.markPicked(world, s, i);
-        this.goHome(world, c, { food: YIELD.fish * (0.5 + fresh * 0.5) * (season === 3 ? 0.6 : 1) * workBoost(world, s, 'fish') * (0.8 + rand() * 0.4) });
+        this.goHome(world, c, { food: PER_DAY.fish * away * (0.5 + fresh * 0.5) * (season === 3 ? 0.6 : 1) * workBoost(world, s, 'fish') * (0.8 + rand() * 0.4) });
         return;
       }
       case 'farm':
-        this.goHome(world, c, { food: YIELD.farm * FARM_SEASON[season] * workBoost(world, s, 'farm') * (0.85 + rand() * 0.3) });
+        this.goHome(world, c, { food: PER_DAY.farm * away * FARM_SEASON[season] * workBoost(world, s, 'farm') * (0.85 + rand() * 0.3) });
         return;
       case 'wood': {
         const fi = cellOf(world, t.fx, t.fz);
         const have = world.flora[fi];
         if (have < 50) {
-          this.goHome(world, c, { wood: YIELD.wood * 0.3 });
+          this.goHome(world, c, { wood: PER_DAY.wood * away * 0.3 });
           return;
         }
         // Fell a few trees: the stand thins and grows back slowly.
@@ -1216,11 +1286,11 @@ export class SettlementSystem {
         const x = fi % world.width;
         const z = (fi - x) / world.width;
         sim?.changed(x, z, x + 1, z + 1);
-        this.goHome(world, c, { wood: YIELD.wood * workBoost(world, s, 'wood') * (0.85 + rand() * 0.3) });
+        this.goHome(world, c, { wood: PER_DAY.wood * away * workBoost(world, s, 'wood') * (0.85 + rand() * 0.3) });
         return;
       }
       case 'stone':
-        this.goHome(world, c, { stone: YIELD.stone * Math.min(1, 0.35 + (t.quality ?? 1) * 0.65) * workBoost(world, s, 'stone') * (0.85 + rand() * 0.3) });
+        this.goHome(world, c, { stone: PER_DAY.stone * away * Math.min(1, 0.35 + (t.quality ?? 1) * 0.65) * workBoost(world, s, 'stone') * (0.85 + rand() * 0.3) });
         return;
       case 'build': {
         const b = s.buildings[t.b];
@@ -1238,6 +1308,15 @@ export class SettlementSystem {
         }
         c.task = null;
         c.pause = 0.2;
+        return;
+      }
+      case 'herd': {
+        // Back at the pen, or done grazing: the flock goes in, with milk and wool.
+        const pen = s.buildings.find((o) => o.id === t.pen);
+        for (const o of world.creatures) if (o.pen === t.pen && o.lead === c.id) o.lead = undefined;
+        if (pen) pen.tended = world.day;
+        const flock = pen ? world.creatures.filter((o) => o.pen === pen.id).length : 0;
+        this.goHome(world, c, t.home ? null : { food: flock * 0.9 * away * (0.85 + rand() * 0.3) });
         return;
       }
       case 'tend': {
@@ -1322,7 +1401,7 @@ export class SettlementSystem {
     const castle = s.buildings.find((b) => b.type === 'castle' && b.built >= 1);
     if (!castle || castle.upgrade) return false;
     const level = castle.level ?? 1;
-    const want = Math.max(1, Math.min(5, 1 + Math.floor((s.realmPop ?? s.pop) / 180)));
+    const want = Math.max(1, Math.min(5, 1 + Math.floor((s.realmPop ?? s.pop) / 450)));
     if (want <= level) return false;
     const next = level + 1;
     const cost = { wood: 30 * next, stone: 150 * next };
@@ -1346,7 +1425,7 @@ export class SettlementSystem {
     if (rankOf(s) >= 4 && !s.liege) {
       for (const o of world.settlements) {
         if (o === s || !o.settled || o.liege || rankOf(o) < 1 || rankOf(o) >= 4) continue;
-        if (dist2(o, s.x, s.z) > 130 * 130) continue;
+        if (dist2(o, s.x, s.z) > RULES.realmReach ** 2) continue;
         // Each place swears to the nearest power.
         if (world.settlements.some((p) => p !== s && rankOf(p) >= 4 && !p.liege && dist2(p, o.x, o.z) < dist2(s, o.x, o.z))) continue;
         o.liege = s.id;
@@ -1473,6 +1552,8 @@ export class SettlementSystem {
       }
     }
     releaseGround(world, b, sim);
+    // A flock without its pen goes back to the wild.
+    if (b.type === 'pen') for (const o of world.creatures) if (o.pen === b.id) setFree(o);
     sim?.emit('settlement', s);
   }
 
@@ -1523,6 +1604,7 @@ export class SettlementSystem {
     const rand = this.rand;
     if (world.day % 3 === 0) this.gather(world, sim);
     if (!world.settlements.length) return;
+    rebuildWallMask(world);
     const byHome = new Map();
     for (const c of world.creatures) {
       if (c.home === undefined || c.home === null) continue;
@@ -1592,9 +1674,25 @@ export class SettlementSystem {
             sim?.emit('chronicle');
           }
         }
-        const starved = people.filter(() => rand() < RULES.starve);
-        if (starved.length) killWhere(world, sim, (c) => starved.includes(c), 'starved');
-      } else if (s.famine && s.food > s.pop * 20) s.famine = false;
+        // Rations are cut first; only a long hunger kills, the old and the young soonest.
+        s.hungry = (s.hungry ?? 0) + 1;
+        const risk = Math.max(0, s.hungry - RULES.hungerDays) * RULES.starve;
+        if (risk > 0) {
+          const starved = people.filter((c) => rand() < risk * (isAdult(c) && c.age < RULES.elderAge ? 1 : 2.5));
+          if (starved.length) killWhere(world, sim, (c) => starved.includes(c), 'starved');
+        }
+      } else {
+        s.hungry = Math.max(0, (s.hungry ?? 0) - 2);
+        if (s.famine && s.food > s.pop * 20) s.famine = false;
+      }
+      // Sickness and mishaps: rare, worse where people are crowded, better with clean water.
+      if (rand() < 0.2) {
+        const crowded = s.pop > housing(s) ? 1.8 : 1;
+        const water = count('well') || count('fountain') ? 0.7 : 1;
+        const p = RULES.sickness * 5 * crowded * water;
+        const sick = people.filter((c) => rand() < p * (c.age < 5 * DAYS_PER_YEAR ? 2.5 : c.age > RULES.elderAge ? 2 : 1));
+        if (sick.length) killWhere(world, sim, (c) => sick.includes(c), 'sickness');
+      }
 
       // Old leaders die; someone takes their place.
       const leader = people.find((c) => c.id === s.leader);
@@ -1608,8 +1706,8 @@ export class SettlementSystem {
       }
 
       // Stores only hold so much: food spoils, timber rots, stone is left where it lies.
-      // A flock in a pen gives a little every day.
-      s.food += count('pen') * 1.6;
+      // Flocks: lambs in spring, mutton when the pen is full or the stores run low.
+      this.flocks(world, sim, s, season, rand);
       s.food = Math.min(s.food, Math.max(600, s.pop * 200) + count('storehouse') * 500 + count('barn') * 400);
       s.wood = Math.min(s.wood, 80 + s.pop * 6 + count('storehouse') * 40);
       s.stone = Math.min(s.stone, stage.stoneCap ? stage.stoneCap + s.pop * 4 : 0);
@@ -1689,7 +1787,7 @@ export class SettlementSystem {
   trade(world, sim, s) {
     const market = s.buildings.find((b) => b.type === 'market' && b.built >= 1);
     if (!market || !isTended(world, market)) return;
-    const reachTo = s.buildings.some((b) => b.type === 'stable' && b.built >= 1) ? 145 : 90;
+    const reachTo = s.buildings.some((b) => b.type === 'stable' && b.built >= 1) ? 320 : 160;
     const near = world.settlements.filter((o) => o !== s && o.settled && o.tier !== Tier.RUIN && dist2(o, s.x, s.z) < reachTo * reachTo);
     if (!near.length) return;
     let traded = 0;
@@ -1944,7 +2042,7 @@ export class SettlementSystem {
   split(world, sim, s, adults, rand, hungry = false) {
     if (adults.length < (hungry ? 6 : 10)) return;
     const a = rand() * Math.PI * 2;
-    const d = 48 + rand() * 32;
+    const d = 60 + rand() * 70;
     const site = findHome(world, s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, 14, rand);
     if (!site) return;
     const n = Math.min(adults.length - (hungry ? 3 : 4), 4 + Math.floor(rand() * 4));
@@ -2009,7 +2107,21 @@ export class SettlementSystem {
     c.inside = false;
     // In a planned place, people keep to the streets.
     const s = settlementById(world, c.home);
-    const route = s && rankOf(s) >= 2 ? routeThrough(s, c.x, c.z, x, z) : null;
+    let route = s && rankOf(s) >= 2 ? routeThrough(s, c.x, c.z, x, z) : null;
+    // Walls are passed only at the gates.
+    if (world.wallCells?.length) {
+      const legs = route?.length > 1 ? route : [[x, z]];
+      let px = c.x;
+      let pz = c.z;
+      for (const [qx, qz] of legs) {
+        if (crossesWall(world, px, pz, qx, qz)) {
+          route = gateRoute(world, c.x, c.z, x, z);
+          break;
+        }
+        px = qx;
+        pz = qz;
+      }
+    }
     if (route?.length > 1) {
       [c.tx, c.tz] = route.shift();
       c.route = route;
@@ -2020,9 +2132,96 @@ export class SettlementSystem {
     }
   }
 
+  /** Daily: each pen's flock is bred, culled for meat, and wants a shepherd now and then. */
+  flocks(world, sim, s, season, rand) {
+    const pens = s.buildings.filter((b) => b.type === 'pen' && b.built >= 1);
+    const all = world.creatures.filter((o) => o.owner === s.id && o.pen !== undefined);
+    for (const o of all) if (!pens.some((b) => b.id === o.pen)) setFree(o);
+    if (!pens.length) return;
+    const foodDays = s.food / Math.max(1, s.pop);
+    for (const pen of pens) {
+      pen.id ??= world.nextId++;
+      const flock = all.filter((o) => o.pen === pen.id);
+      for (const o of flock) keepIn(o, pen, s);
+      // A new pen is stocked: wild sheep are caught if there are any about,
+      // and if not, a few are brought from elsewhere.
+      if (flock.length < 2 && !pen.stocked) {
+        const wild = world.creatures.some((o) => o.species === 'sheep' && o.pen === undefined && dist2(o, pen.x, pen.z) < 40 * 40);
+        if (!wild || world.day - (pen.since ?? (pen.since = world.day)) > 120) {
+          for (let k = 0; k < 3; k++) {
+            const a = rand() * Math.PI * 2;
+            const lamb = spawnCreature(world, 'sheep', pen.x + Math.cos(a) * 0.5, pen.z + Math.sin(a) * 0.5, rand);
+            if (lamb) keepIn(lamb, pen, s);
+          }
+          pen.stocked = true;
+        }
+      } else if (flock.length >= 2) pen.stocked = true;
+      pen.wantsCatch = flock.length < 2 && !pen.stocked;
+      // Out to graze every week or so.
+      pen.wantsHerd = flock.length > 0 && !flock.some((o) => o.lead !== undefined) && !(world.day - (pen.tended ?? -1e9) < 6);
+      // Lambs come in spring, while there is room.
+      if (season === 0 && flock.length >= 2 && flock.length < PEN_FLOCK && rand() < flock.length / 60) {
+        const lamb = spawnCreature(world, 'sheep', pen.x + (rand() - 0.5), pen.z + (rand() - 0.5), rand);
+        if (lamb) {
+          lamb.age = 0;
+          keepIn(lamb, pen, s);
+          sim?.emit('birth', { creature: lamb });
+        }
+      }
+      // The old, or one too many, or when the stores run low, go for mutton.
+      const cull = flock.length > PEN_FLOCK || (flock.length > 3 && foodDays < 25 && rand() < 0.05) || (flock.length > 2 && season === 3 && rand() < 0.01);
+      if (cull) {
+        const o = flock.reduce((a, b) => (a.age > b.age ? a : b));
+        killWhere(world, sim, (x) => x === o, 'slaughtered');
+        s.food += YIELD.sheep;
+      }
+    }
+  }
+
+  /** Take a flock out to graze, or go and catch a wild sheep for an empty pen. */
+  herd(world, s, c, pen, range, rand) {
+    if (pen.wantsCatch) {
+      let best = null;
+      let bd = (range + 12) ** 2;
+      for (const o of world.creatures) {
+        if (o.species !== 'sheep' || o.pen !== undefined) continue;
+        const d = dist2(o, pen.x, pen.z);
+        if (d < bd && !world.creatures.some((h) => h.task?.prey === o.id)) {
+          bd = d;
+          best = o;
+        }
+      }
+      if (!best) return false;
+      this.send(world, c, 'catch', best.x, best.z, { prey: best.id, pen: pen.id });
+      c.state = 'chase';
+      c.prey = best.id;
+      return true;
+    }
+    // Pasture: open grass a little way off, not fields or streets.
+    for (let k = 0; k < 24; k++) {
+      const a = rand() * Math.PI * 2;
+      const d = 6 + rand() * Math.min(14, range);
+      const x = pen.x + Math.cos(a) * d;
+      const z = pen.z + Math.sin(a) * d;
+      if (!walkable(world, x, z)) continue;
+      const i = cellOf(world, x, z);
+      if (world.surface[i] & (Surface.FIELD | Surface.BUILT | Surface.ROAD)) continue;
+      const b = world.biome[i];
+      if (b !== Biome.GRASSLAND && b !== Biome.HILLS && b !== Biome.TUNDRA) continue;
+      if (crossesWall(world, pen.x, pen.z, x, z)) continue;
+      // The flock follows the shepherd out to the grass, and back after.
+      this.send(world, c, 'herd', x, z, { pen: pen.id, fx: x, fz: z });
+      for (const o of world.creatures) if (o.pen === pen.id) o.lead = c.id;
+      pen.wantsHerd = false;
+      return true;
+    }
+    pen.tended = world.day;
+    return false;
+  }
+
   /** Choose today's job for one person. */
   assign(world, s, c, rand) {
-    const range = (TIERS[s.tier] ?? TIERS.camp).range;
+    const range = workRange(s);
     const house = c.house !== undefined ? s.buildings.find((b) => b.id === c.house && b.built >= 1) : null;
     if (!isAdult(c)) {
       // Children play about their own door or in the square, and go home in between.
@@ -2041,6 +2240,8 @@ export class SettlementSystem {
     s.buildings.forEach((b, k) => (b.built < 1 || b.upgrade) && open.push(k));
     const site = open.length ? open[Math.floor(rand() * open.length)] : -1;
     const def = s.wants ? BUILDINGS[s.wants] : null;
+    // Pens whose flock wants taking out to graze, or filling.
+    const pens = s.buildings.filter((b) => b.type === 'pen' && b.built >= 1);
     // Workshops that nobody has worked in lately.
     const idle = s.buildings.filter((b) => b.built >= 1 && BUILDINGS[b.type].staff && !(world.day - (b.tended ?? -1e9) < RULES.tended * 0.6));
     // Stores are filled ahead of winter; when they run low, everyone helps.
@@ -2053,6 +2254,7 @@ export class SettlementSystem {
       stone: hungry ? 0 : rankOf(s) >= 1 ? (s.stone < (s.wantsCost?.stone ?? def?.stone ?? 0) + 5 ? 1.4 : s.stone < 30 ? 0.3 : 0.03) : 0,
       build: site < 0 ? 0 : hungry ? 0.2 : 3 + Math.min(2, open.length - 1),
       tend: hungry ? 0 : Math.min(2.5, idle.length * 1.2),
+      herd: Math.min(2, pens.filter((b) => b.wantsHerd).length * 0.8),
       rest: c.age > RULES.elderAge ? 2.5 : 0.5,
     };
     let sum = 0;
@@ -2108,6 +2310,10 @@ export class SettlementSystem {
       if (walkable(world, x, z)) return this.send(world, c, 'tend', x, z, { what: b.type, fx: b.x, fz: b.z });
       b.tended = world.day;
     }
+    if (job === 'herd') {
+      const pen = pens.find((b) => b.wantsHerd);
+      if (pen && this.herd(world, s, c, pen, range, rand)) return;
+    }
     if (job === 'food' && this.findFood(world, s, c, range, rand)) return;
     if (job === 'wood' && this.findWork(world, s, c, 'wood', range, rand)) return;
     if (job === 'stone' && this.findWork(world, s, c, 'stone', range + 10, rand)) return;
@@ -2156,7 +2362,7 @@ export class SettlementSystem {
       let prey = null;
       let bd = (range + 3) ** 2;
       for (const o of world.creatures) {
-        if (o.species !== 'deer' && o.species !== 'sheep') continue;
+        if ((o.species !== 'deer' && o.species !== 'sheep') || o.pen !== undefined) continue;
         const d = dist2(o, s.x, s.z);
         if (d < bd && !world.creatures.some((h) => h.task?.prey === o.id)) {
           bd = d;

@@ -43,10 +43,10 @@ const LAYERS = [
 ];
 
 export const WORLD_SIZES = [
-  { key: 'small', name: 'Small', cells: 384 },
-  { key: 'medium', name: 'Medium', cells: 512 },
-  { key: 'large', name: 'Large', cells: 768 },
-  { key: 'vast', name: 'Vast', cells: 1024 },
+  { key: 'small', name: 'Small', cells: 768 },
+  { key: 'medium', name: 'Medium', cells: 1024 },
+  { key: 'large', name: 'Large', cells: 1536 },
+  { key: 'vast', name: 'Vast', cells: 2048 },
 ];
 
 export class World {

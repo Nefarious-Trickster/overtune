@@ -369,7 +369,7 @@ export function routeThrough(s, x0, z0, x1, z1) {
  * own ground, and steps around steep ground. skip[k] marks a stretch from
  * point k to k + 1 left open because a cliff or water guards it already.
  */
-export function wallLine(world, s, { margin = 1.6, min = 6, radius = (b) => b.r ?? 1, within = () => true, avoid = () => false } = {}) {
+export function wallLine(world, s, { margin = 1.6, min = 6, radius = (b) => b.r ?? 1, within = () => true, avoid = () => false, solids = [] } = {}) {
   const N = 40;
   const reach = new Array(N).fill(min);
   for (const b of s.buildings) {
@@ -410,8 +410,38 @@ export function wallLine(world, s, { margin = 1.6, min = 6, radius = (b) => b.r 
     }
     pts.push([+(s.x + ux * best).toFixed(2), +(s.z + uz * best).toFixed(2)]);
   }
+  // Nothing built stands in the wall's way: bend it out round buildings
+  // inside, and in past those outside. What still stands across it after
+  // that becomes part of the wall, and the stretch is left open there.
+  const clash = (k) => {
+    const [ax, az] = pts[k];
+    const [bx, bz] = pts[(k + 1) % N];
+    return solids.find((o) => Math.abs(o.x - ax) < 30 && Math.abs(o.z - az) < 30 && segDist(o.x, o.z, ax, az, bx, bz) < o.r + 0.6);
+  };
+  for (let pass = 0; pass < 8; pass++) {
+    let moved = false;
+    for (let k = 0; k < N; k++) {
+      const o = clash(k);
+      if (!o) continue;
+      const pr = (dist(pts[k][0], pts[k][1], s.x, s.z) + dist(pts[(k + 1) % N][0], pts[(k + 1) % N][1], s.x, s.z)) / 2;
+      const out = dist(o.x, o.z, s.x, s.z) <= pr + 0.3 ? 1 : -1;
+      for (const j of [k, (k + 1) % N]) {
+        const [px, pz] = pts[j];
+        const R = dist(px, pz, s.x, s.z) || 1;
+        const nR = R + out * 0.8;
+        const nx = s.x + ((px - s.x) / R) * nR;
+        const nz = s.z + ((pz - s.z) / R) * nR;
+        if (out > 0 && (!inTerritory(world, s, nx, nz, 1.2) || avoid(nx, nz))) continue;
+        if (out < 0 && nR < min * 0.5) continue;
+        pts[j] = [+nx.toFixed(2), +nz.toFixed(2)];
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
   // Leave stretches open where the ground itself is a wall: water, cliffs, the map's edge.
   const skip = pts.map(([ax, az], k) => {
+    if (clash(k)) return true;
     const [bx, bz] = pts[(k + 1) % N];
     for (let t = 0; t <= 1.001; t += 0.25) {
       const x = ax + (bx - ax) * t;
@@ -431,7 +461,6 @@ export function gatesOn(line, streets) {
   const gates = [];
   const N = line.pts.length;
   for (const st of streets) {
-    if (st.kind !== 'main' && st.kind !== 'track') continue;
     const p = st.pts;
     for (let k = 0; k < p.length - 1; k++) {
       let hit = null;
@@ -448,6 +477,15 @@ export function gatesOn(line, streets) {
     }
   }
   return gates;
+}
+
+/** Distance from a point to a segment. */
+function segDist(x, z, ax, az, bx, bz) {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const l2 = vx * vx + vz * vz || 1;
+  const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / l2));
+  return dist(x, z, ax + vx * t, az + vz * t);
 }
 
 /** Where two segments cross, if they do. */
@@ -498,6 +536,7 @@ export function findRoad(world, x0, z0, x1, z1, maxNodes = 60000) {
   const gz = Math.round(z1);
   const start = sz * W + sx;
   const goal = gz * W + gx;
+  const mask = world.wallMask;
   const g = new Map([[start, 0]]);
   const from = new Map();
   const heap = new Heap();
@@ -517,6 +556,7 @@ export function findRoad(world, x0, z0, x1, z1, maxNodes = 60000) {
       const j = nz * W + nx;
       const h = world.height[j];
       if (h <= 0.25 || world.surface[j] & (Surface.LAVA | Surface.LAKE) || (j !== goal && world.surface[j] & Surface.BUILT)) continue;
+      if (mask?.[j]) continue;
       const climb = Math.abs(h - world.height[cur]) / l;
       if (climb > 1.1) continue;
       // Old roads are cheap to follow; fields are skirted.
@@ -588,6 +628,136 @@ class Heap {
     }
     return top;
   }
+}
+
+// ---------------------------------------------------------------- walls stop people
+
+/** Half the width of a gateway, in cells. */
+const GATE_HALF = 1.5;
+
+/**
+ * Mark the cells finished walls stand on, gates left open, in world.wallMask:
+ * nobody walks through them. Derived from the settlements, so it is rebuilt
+ * rather than saved. Anyone caught on a new wall steps off it.
+ */
+export function rebuildWallMask(world) {
+  const W = world.width;
+  const D = world.depth;
+  if (!world.wallMask || world.wallMask.length !== W * D) {
+    world.wallMask = new Uint8Array(W * D);
+    world.wallCells = [];
+  }
+  const mask = world.wallMask;
+  for (const i of world.wallCells) mask[i] = 0;
+  const cells = [];
+  const mark = (x, z, gates) => {
+    if (x < 0 || z < 0 || x >= W || z >= D) return;
+    if (gates.some((g) => dist(g.x, g.z, x, z) < GATE_HALF + 0.2)) return;
+    const i = z * W + x;
+    if (!mask[i]) {
+      mask[i] = 1;
+      cells.push(i);
+    }
+  };
+  for (const st of world.settlements) {
+    if (st.tier === 'ruin') continue;
+    for (const b of st.buildings) {
+      if (!b.line || b.built < 1) continue;
+      const pts = b.line;
+      const gates = b.gates ?? [];
+      for (let k = 0; k < pts.length; k++) {
+        if (b.skip?.[k]) continue;
+        const [ax, az] = pts[k];
+        const [bx, bz] = pts[(k + 1) % pts.length];
+        const n = Math.max(1, Math.ceil(dist(ax, az, bx, bz) / 0.3));
+        let px = Math.round(ax);
+        let pz = Math.round(az);
+        mark(px, pz, gates);
+        for (let j = 1; j <= n; j++) {
+          const x = Math.round(ax + ((bx - ax) * j) / n);
+          const z = Math.round(az + ((bz - az) * j) / n);
+          if (x === px && z === pz) continue;
+          // No diagonal chinks: a step that moves both ways fills the corner too.
+          if (x !== px && z !== pz) mark(x, pz, gates);
+          mark(x, z, gates);
+          px = x;
+          pz = z;
+        }
+      }
+    }
+  }
+  world.wallCells = cells;
+  if (!cells.length) return;
+  for (const c of world.creatures) {
+    const i = cell(world, c.x, c.z);
+    if (!mask[i]) continue;
+    // Step to the nearest open ground.
+    let best = null;
+    for (let r = 1; r <= 3 && !best; r++) {
+      for (let dz = -r; dz <= r && !best; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const x = Math.round(c.x) + dx;
+          const z = Math.round(c.z) + dz;
+          if (x < 1 || z < 1 || x >= W - 1 || z >= D - 1 || mask[z * W + x] || world.height[z * W + x] <= 0.12) continue;
+          best = [x, z];
+          break;
+        }
+      }
+    }
+    if (best) {
+      [c.x, c.z] = best;
+      c.tx = c.x;
+      c.tz = c.z;
+      c.route = null;
+    }
+  }
+}
+
+/** Does a straight walk from one point to another run into a wall? */
+export function crossesWall(world, x0, z0, x1, z1) {
+  const mask = world.wallMask;
+  if (!mask || !world.wallCells?.length) return false;
+  const W = world.width;
+  const n = Math.ceil(dist(x0, z0, x1, z1) / 0.35);
+  const first = cell(world, x0, z0);
+  for (let k = 1; k <= n; k++) {
+    const i = Math.round(z0 + ((z1 - z0) * k) / n) * W + Math.round(x0 + ((x1 - x0) * k) / n);
+    if (mask[i] && i !== first) return true;
+  }
+  return false;
+}
+
+/**
+ * A way between two points through a gate, for a walk a wall stands across:
+ * the points to walk, start excluded, or null if no single gate serves.
+ */
+export function gateRoute(world, x0, z0, x1, z1) {
+  let best = null;
+  let bd = Infinity;
+  for (const st of world.settlements) {
+    if (st.tier === 'ruin') continue;
+    for (const b of st.buildings) {
+      if (!b.line || b.built < 1 || !b.gates?.length) continue;
+      const N = b.line.length;
+      for (const g of b.gates) {
+        const [ax, az] = b.line[g.k];
+        const [bx, bz] = b.line[(g.k + 1) % N];
+        const l = dist(ax, az, bx, bz) || 1;
+        // Either side of the gateway, square to the wall.
+        const nx = -(bz - az) / l;
+        const nz = (bx - ax) / l;
+        const p = [g.x + nx * 1.6, g.z + nz * 1.6];
+        const q = [g.x - nx * 1.6, g.z - nz * 1.6];
+        const [a, c] = dist(p[0], p[1], x0, z0) < dist(q[0], q[1], x0, z0) ? [p, q] : [q, p];
+        const d = dist(x0, z0, a[0], a[1]) + dist(c[0], c[1], x1, z1);
+        if (d >= bd) continue;
+        if (crossesWall(world, x0, z0, a[0], a[1]) || crossesWall(world, c[0], c[1], x1, z1)) continue;
+        bd = d;
+        best = [a, [g.x, g.z], c, [x1, z1]];
+      }
+    }
+  }
+  return best;
 }
 
 /** Can one walk straight from one point to another without wading or climbing a cliff? */

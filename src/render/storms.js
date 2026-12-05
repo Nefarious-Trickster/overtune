@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { sharedUniforms, GLSL_COMMON } from './shaders.js';
 import { hash2 } from '../sim/rng.js';
-import { WIND } from '../sim/nature.js';
+import { WIND, stormStrength, cellNow } from '../sim/nature.js';
 
 const MAX_PUFFS = 1400;
 const MAX_SHAFTS = 96;
@@ -208,11 +208,24 @@ export class StormView {
     let dr = 0;
     let sd = 0;
     q.identity();
-    world.storms.forEach((st, si) => {
+    const dt = Math.min(0.5, Math.max(0, time - (this.lastTime ?? time)));
+    this.lastTime = time;
+    world.storms.forEach((st0, si) => {
+      // Glide between the daily positions rather than jumping.
+      const glide = 1 - Math.exp(-dt * 1.5);
+      st0.rx = st0.rx === undefined ? st0.x : st0.rx + (st0.x - st0.rx) * glide;
+      st0.rz = st0.rz === undefined ? st0.z : st0.rz + (st0.z - st0.rz) * glide;
+      st0.rr = st0.rr === undefined ? st0.radius : st0.rr + (st0.radius - st0.rr) * glide;
+      const st = { ...st0, x: st0.rx, z: st0.rz, radius: st0.rr };
+      // A stable number for the storm's look, so others ending do not change it.
+      si = st0.seed !== undefined ? st0.seed % 997 : si;
+      // The storm's own time runs on smoothly between days.
+      const age = (st0.age ?? 0) + (time * 0.35) % 1;
+      const strength = st0.life ? stormStrength(st0, age) : 1;
       const R = st.radius;
       const ground = Math.max(0, data.heightAt(st.x, st.z));
       const base = ground + 20 + R * 0.25;
-      const fade = Math.min(1, st.days / 3) * Math.min(1, ((st.age ?? 99) + 0.25) / 2);
+      const fade = Math.min(1, st.days / 3) * Math.min(1, ((st.age ?? 99) + 0.25) / 2) * (0.45 + 0.55 * Math.min(1, strength * 1.6));
       // Billowing heads rise over the middle of the storm, leaning downwind.
       const tx = st.x - wx * R * 0.15;
       const tz = st.z - wz * R * 0.15;
@@ -251,35 +264,47 @@ export class StormView {
         list.push({ x, y, z, size: size * (0.6 + 0.4 * fade), seed: h0 * 10 + si, top, alpha: 0.92 * fade, d: (x - cam.x) ** 2 + (y - cam.y) ** 2 + (z - cam.z) ** 2 });
       }
 
-      // Veils of rain from the base, leaning downwind with the wind.
-      const veils = Math.min(MAX_SHAFTS - sh, Math.round(4 + R / 3));
-      const lean = 3 + WIND.speed * 14;
-      for (let j = 0; j < veils; j++) {
-        const a = hash2(si, j, 21) * Math.PI * 2;
-        const r = Math.sqrt(hash2(j, si, 22)) * R * 0.7;
-        const fx = st.x + Math.cos(a) * r - wx * lean * 0.5;
-        const fz = st.z + Math.sin(a) * r - wz * lean * 0.5;
-        const fy = Math.max(0, data.heightAt(fx, fz)) - 0.5;
-        p.set(fx, fy, fz);
-        m.compose(p, q, s.set(1, 1, 1));
-        this.shafts.setMatrixAt(sh, m);
-        this.shaftAttr.setXYZW(sh, R * (0.5 + hash2(j, j, si + 23) * 0.4), base + 2 - fy, hash2(si, j, 24) * 10, (0.55 + hash2(j, si, 25) * 0.35) * fade);
-        this.leanAttr.setXY(sh, wx * lean, wz * lean);
-        sh++;
-      }
+      // Veils of rain under the storm's cells, which drift, swell and fade,
+      // leaning downwind, more so in the gusts.
+      const gust = 0.75 + 0.35 * Math.sin(time * 0.6 + si * 1.7) + 0.15 * Math.sin(time * 1.9 + si);
+      const lean = (3 + WIND.speed * 14) * gust;
+      const cells = st0.cells?.length ? st0.cells.map((c) => cellNow(st, c, age)) : [{ x: st.x, z: st.z, r: R * 0.7, w: strength }];
+      const per = Math.max(2, Math.round((4 + R / 3) / cells.length) + 1);
+      cells.forEach((c, ci) => {
+        for (let j = 0; j < per && sh < MAX_SHAFTS; j++) {
+          const k = ci * 7 + j;
+          // Each veil wanders about its cell and fades in and out on its own time.
+          const a = hash2(si, k, 21) * Math.PI * 2 + time * 0.05 * (hash2(k, si, 26) - 0.5);
+          const r = Math.sqrt(hash2(k, si, 22)) * c.r * 0.8;
+          const fx = c.x + Math.cos(a) * r - wx * lean * 0.5;
+          const fz = c.z + Math.sin(a) * r - wz * lean * 0.5;
+          const fy = Math.max(0, data.heightAt(fx, fz)) - 0.5;
+          const pulse = 0.55 + 0.45 * Math.sin(time * (0.25 + hash2(k, k, 27) * 0.4) + hash2(si, k, 28) * 6.28);
+          const alpha = (0.35 + hash2(k, si, 25) * 0.35) * fade * Math.min(1, c.w * 1.4) * pulse;
+          if (alpha < 0.02) continue;
+          p.set(fx, fy, fz);
+          m.compose(p, q, s.set(1, 1, 1));
+          this.shafts.setMatrixAt(sh, m);
+          this.shaftAttr.setXYZW(sh, Math.max(3, c.r * (0.7 + hash2(k, k, si + 23) * 0.5)), base + 2 - fy, hash2(si, k, 24) * 10, alpha);
+          this.leanAttr.setXY(sh, wx * lean, wz * lean);
+          sh++;
+        }
+      });
 
       // Streaks, only where the camera is close enough to see them.
       if ((st.x - cam.x) ** 2 + (st.z - cam.z) ** 2 < (R + 90) ** 2 && cam.y < base + 40) {
-        const share = Math.min(MAX_DROPS - dr, Math.round(R * R * 5));
+        const share = Math.min(MAX_DROPS - dr, Math.round(R * R * 5 * Math.min(1, 0.25 + strength)));
         for (let j = 0; j < share; j++) {
+          // Most drops fall under the cells, the rest anywhere under the cloud.
+          const c = cells[j % (cells.length + 1)];
           const a = hash2(j, si, 11) * Math.PI * 2;
-          const r = Math.sqrt(hash2(si, j, 12)) * R;
-          const x = st.x + Math.cos(a) * r;
-          const z = st.z + Math.sin(a) * r;
+          const r = Math.sqrt(hash2(si, j, 12)) * (c ? c.r : R);
+          const x = (c ? c.x : st.x) + Math.cos(a) * r;
+          const z = (c ? c.z : st.z) + Math.sin(a) * r;
           const bottom = Math.max(0, data.heightAt(x, z));
           const span = Math.max(1, base - bottom);
-          const t = ((time * 0.9 + hash2(j, j, si + 1)) % 1);
-          p.set(x + wx * WIND.speed * 3 * t, base - t * span, z + wz * WIND.speed * 3 * t);
+          const t = ((time * 1.4 + hash2(j, j, si + 1)) % 1);
+          p.set(x + wx * WIND.speed * 4 * gust * t, base - t * span, z + wz * WIND.speed * 4 * gust * t);
           s.set(1, fade, 1);
           this.drops.setMatrixAt(dr++, m.compose(p, q, s));
         }

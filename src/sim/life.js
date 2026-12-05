@@ -11,15 +11,15 @@ export const SPECIES = {
   },
   sheep: {
     name: 'Sheep', plural: 'Sheep', speed: 0.32, fleeSpeed: 1.1, life: [9, 13], roam: 3,
-    breed: 1 / 110, cap: 400, prey: true, likes: [Biome.GRASSLAND, Biome.HILLS, Biome.TUNDRA],
+    breed: 1 / 110, perLand: 1 / 2200, crowd: 12, prey: true, likes: [Biome.GRASSLAND, Biome.HILLS, Biome.TUNDRA],
   },
   deer: {
     name: 'Deer', plural: 'Deer', speed: 0.55, fleeSpeed: 1.6, life: [10, 15], roam: 6,
-    breed: 1 / 150, cap: 400, prey: true, likes: [Biome.FOREST, Biome.GRASSLAND, Biome.HILLS],
+    breed: 1 / 150, perLand: 1 / 2600, crowd: 10, prey: true, likes: [Biome.FOREST, Biome.GRASSLAND, Biome.HILLS],
   },
   wolf: {
     name: 'Wolf', plural: 'Wolves', speed: 0.6, chaseSpeed: 1.45, life: [8, 12], roam: 8,
-    breed: 1 / 220, cap: 120, hunter: true, likes: [Biome.FOREST, Biome.HILLS, Biome.TUNDRA, Biome.SNOW],
+    breed: 1 / 220, perLand: 1 / 9000, crowd: 6, hunter: true, likes: [Biome.FOREST, Biome.HILLS, Biome.TUNDRA, Biome.SNOW],
   },
 };
 
@@ -30,10 +30,23 @@ export function personName(rand) {
   return NAMES_A[Math.floor(rand() * NAMES_A.length)] + NAMES_B[Math.floor(rand() * NAMES_B.length)];
 }
 
+/** How many of a wild species the land can hold: by its share of dry land. */
+export function capOf(world, sp) {
+  if (!sp.perLand) return sp.cap ?? 0;
+  if (world.landCells === undefined || world.landCellsDay !== world.day - (world.day % 360)) {
+    let n = 0;
+    for (let i = 0; i < world.height.length; i += 4) if (world.height[i] > 0.3) n += 4;
+    Object.defineProperty(world, 'landCells', { value: n, writable: true, configurable: true, enumerable: false });
+    Object.defineProperty(world, 'landCellsDay', { value: world.day - (world.day % 360), writable: true, configurable: true, enumerable: false });
+  }
+  return Math.max(20, Math.round(world.landCells * sp.perLand));
+}
+
 /** Can a creature stand on this point? */
 export function walkable(world, x, z) {
   if (x < 1 || z < 1 || x > world.width - 2 || z > world.depth - 2) return false;
   const i = Math.round(z) * world.width + Math.round(x);
+  if (world.wallMask?.[i]) return false;
   return world.height[i] > 0.12 && !(world.surface[i] & Surface.LAVA) && world.height[i] < 34;
 }
 
@@ -103,6 +116,26 @@ class Grid {
     return Math.floor(x / this.size) * 4096 + Math.floor(z / this.size);
   }
 
+  /** How many creatures within radius pass test, counting no further than stop. */
+  count(x, z, radius, test, stop = Infinity) {
+    let n = 0;
+    const r2 = radius * radius;
+    const s = this.size;
+    const r = Math.ceil(radius / s);
+    const gx = Math.floor(x / s);
+    const gz = Math.floor(z / s);
+    for (let a = gx - r; a <= gx + r; a++) {
+      for (let b = gz - r; b <= gz + r; b++) {
+        const list = this.map.get(a * 4096 + b);
+        if (!list) continue;
+        for (const c of list) {
+          if ((c.x - x) ** 2 + (c.z - z) ** 2 < r2 && test(c) && ++n >= stop) return n;
+        }
+      }
+    }
+    return n;
+  }
+
   /** Nearest creature within radius that passes test. */
   nearest(x, z, radius, test) {
     let best = null;
@@ -135,14 +168,31 @@ export class LifeSystem {
 
   pickTarget(world, c, sp) {
     const rand = this.rand;
+    // Kept sheep stay in their pen, or graze close about their shepherd.
+    let ax = c.x;
+    let az = c.z;
+    let roam = sp.roam;
+    if (c.pen !== undefined && c.px !== undefined) {
+      const lead = c.lead !== undefined ? this.lookup(world, c.lead) : null;
+      if (lead) {
+        ax = lead.x;
+        az = lead.z;
+        roam = 2.6;
+      } else {
+        if (c.lead !== undefined) c.lead = undefined;
+        ax = c.px;
+        az = c.pz;
+        roam = (c.pr ?? 1.1) * 0.8;
+      }
+    }
     for (let k = 0; k < 8; k++) {
       const a = rand() * Math.PI * 2;
-      const r = sp.roam * (0.3 + rand() * 0.7);
-      const x = c.x + Math.cos(a) * r;
-      const z = c.z + Math.sin(a) * r;
+      const r = c.pen !== undefined ? roam * Math.sqrt(rand()) : roam * (0.3 + rand() * 0.7);
+      const x = ax + Math.cos(a) * r;
+      const z = az + Math.sin(a) * r;
       if (!walkable(world, x, z)) continue;
       // Animals prefer their favourite ground.
-      if (sp.likes && k < 5) {
+      if (sp.likes && k < 5 && c.pen === undefined) {
         const b = world.biome[Math.round(z) * world.width + Math.round(x)];
         if (!sp.likes.includes(b) && rand() < 0.6) continue;
       }
@@ -153,10 +203,20 @@ export class LifeSystem {
     return false;
   }
 
+  /** A creature by id, from a map rebuilt once a frame. */
+  lookup(world, id) {
+    if (this.byIdFrame !== this.frame) {
+      this.byId = new Map(world.creatures.map((o) => [o.id, o]));
+      this.byIdFrame = this.frame;
+    }
+    return this.byId.get(id) ?? null;
+  }
+
   /** Movement, every frame. */
   step(world, days) {
     const move = Math.min(days, 2);
     if (move <= 0) return;
+    this.frame = (this.frame ?? 0) + 1;
     let byId = null;
     for (const c of world.creatures) {
       const sp = SPECIES[c.species];
@@ -185,7 +245,7 @@ export class LifeSystem {
       }
       if (d < 0.05) {
         if (c.state === 'wander') {
-          c.pause = this.rand() * (c.species === 'human' ? 1.5 : 3);
+          c.pause = this.rand() * (c.species === 'human' ? 1.5 : c.lead !== undefined ? 0.6 : 3);
           this.pickTarget(world, c, sp);
         }
         continue;
@@ -216,7 +276,9 @@ export class LifeSystem {
     if (!list.length) return;
     const rand = this.rand;
     const grid = new Grid(list);
-    const counts = populationCounts(world);
+    const wild = {};
+    for (const k of Object.keys(SPECIES)) wild[k] = 0;
+    for (const c of list) if (c.pen === undefined) wild[c.species]++;
     const born = [];
     const dead = new Map();
     const W = world.width;
@@ -292,9 +354,24 @@ export class LifeSystem {
           }
         }
       }
+      // Wild herds keep together.
+      if (sp.prey && c.pen === undefined && c.state === 'wander' && rand() < 0.2) {
+        const kin = grid.nearest(c.x, c.z, 14, (o) => o !== c && o.species === c.species && o.pen === undefined);
+        if (kin && (kin.x - c.x) ** 2 + (kin.z - c.z) ** 2 > 12) {
+          const tx = kin.x + (rand() - 0.5) * 3;
+          const tz = kin.z + (rand() - 0.5) * 3;
+          if (walkable(world, tx, tz)) {
+            c.tx = tx;
+            c.tz = tz;
+          }
+        }
+      }
+      // The wild breeds only as far as the land feeds it: a crowded range, or a
+      // land already full of its kind, has no young. Kept flocks are bred by their keepers.
       const adult = c.age > DAYS_PER_YEAR * 1.5;
-      if (sp.breed && adult && counts[c.species] + born.length < sp.cap && rand() < sp.breed && (!sp.hunter || c.hunger < 25)) {
-        const mate = grid.nearest(c.x, c.z, 6, (o) => o !== c && o.species === c.species);
+      if (sp.breed && adult && c.pen === undefined && wild[c.species] + born.length < capOf(world, sp) && rand() < sp.breed && (!sp.hunter || c.hunger < 25)) {
+        const near = grid.count(c.x, c.z, 10, (o) => o.species === c.species && o.pen === undefined, sp.crowd ?? 10);
+        const mate = near > 1 && near < (sp.crowd ?? 10);
         if (mate) born.push([c.species, c.x + (rand() - 0.5), c.z + (rand() - 0.5)]);
       }
     }

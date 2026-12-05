@@ -79,13 +79,19 @@ test('a camp gathers food and wood and puts up tents', () => {
   run(sim, 4);
   const s = w.settlements[0];
   const food0 = s.food;
+  // Once the camp ground is cleared, timber has to be fetched from the woods.
+  run(sim, 20);
   s.wood = 0;
-  run(sim, 150);
+  let felled = 0;
+  for (let d = 0; d < 150; d += 5) {
+    run(sim, 5);
+    felled = Math.max(felled, w.regrow.size);
+  }
   assert.ok(s.food > food0 * 0.5, `food ${s.food}`);
   assert.ok(s.buildings.some((b) => b.type === 'tent' && b.built >= 1), 'a tent stands');
   assert.ok(housing(s) >= 3);
   // Felled trees are left to grow back.
-  assert.ok(w.regrow.size > 0, 'trees were felled');
+  assert.ok(felled > 0, 'trees were felled');
 });
 
 test('a fed and growing camp settles down as a hamlet of roundhouses with fields', () => {
@@ -306,13 +312,13 @@ test('a city takes vassals, becomes a kingdom, and its castle grows with the rea
   const { sim, people } = setup(w, 6);
   const c = w.width / 2;
   const town = (id, x, z, tier, pop) => ({ id, name: `P${id}`, x, z, tier, pop, food: 50000, wood: 2000, stone: 4000, buildings: [], fields: [], picked: [], settled: true, radius: 10 });
-  const city = town(1, c, c, Tier.CITY, 200);
+  const city = town(1, c, c, Tier.CITY, 400);
   const near = [town(2, c + 45, c, Tier.VILLAGE, 60), town(3, c - 45, c, Tier.TOWN, 90)];
   w.settlements.push(city, ...near);
   people.realm(w, sim, city);
   assert.equal(city.vassals, 2);
   assert.ok(near.every((o) => o.liege === city.id));
-  assert.equal(city.realmPop, 350);
+  assert.equal(city.realmPop, 550);
   assert.ok(w.chronicle.some((e) => e.kind === 'kingdom'));
   // Tribute flows to the liege.
   const before = city.food;

@@ -9,6 +9,8 @@ import { sharedUniforms } from './shaders.js';
 import { loadGroundTextures } from './ground.js';
 
 export const CHUNK = 32;
+/** Far away, chunks are drawn in blocks of TILE × TILE to save draw calls. */
+const TILE = 4;
 /** Grid spacing per level of detail, in cells. */
 const LOD_STEPS = [0.5, 1, 2, 4, 8];
 
@@ -33,6 +35,8 @@ export class Terrain {
     this.cols = Math.ceil((world.width - 1) / CHUNK);
     this.rows = Math.ceil((world.depth - 1) / CHUNK);
     this.chunks = new Map();
+    /** Far blocks of TILE × TILE chunks, drawn as one coarse mesh. */
+    this.tiles = new Map();
     /** Multiplies LOD distances; lower is faster. */
     this.quality = 1;
     this.castShadows = true;
@@ -209,25 +213,64 @@ export class Terrain {
   update(camPos, viewDistance, budget = 6) {
     const want = [];
     const q = this.quality;
-    for (let cz = 0; cz < this.rows; cz++) {
-      for (let cx = 0; cx < this.cols; cx++) {
-        const d = this.chunkDistance(cx, cz, camPos);
-        const key = cz * this.cols + cx;
-        if (d > viewDistance) {
-          if (this.chunks.has(key) && d > viewDistance * 1.15) this.unload(key);
+    const farLod = 480 * q;
+    const tcols = Math.ceil(this.cols / TILE);
+    const trows = Math.ceil(this.rows / TILE);
+    for (let tz = 0; tz < trows; tz++) {
+      for (let tx = 0; tx < tcols; tx++) {
+        const tkey = tz * tcols + tx;
+        const td = this.boxDistance(tx * TILE * CHUNK, tz * TILE * CHUNK, TILE * CHUNK, camPos);
+        if (td > farLod) {
+          // The whole block is far: one coarse mesh, and no chunks.
+          for (let cz = tz * TILE; cz < Math.min(this.rows, tz * TILE + TILE); cz++) {
+            for (let cx = tx * TILE; cx < Math.min(this.cols, tx * TILE + TILE); cx++) {
+              const key = cz * this.cols + cx;
+              if (this.chunks.has(key) && this.tiles.get(tkey)?.mesh) this.unload(key);
+            }
+          }
+          if (td > viewDistance) {
+            if (this.tiles.has(tkey) && td > viewDistance * 1.15) this.unloadTile(tkey);
+            continue;
+          }
+          want.push({ tile: true, key: tkey, tx, tz, d: td });
           continue;
         }
-        let lod = 4;
-        if (d < 55 * q) lod = 0;
-        else if (d < 120 * q) lod = 1;
-        else if (d < 240 * q) lod = 2;
-        else if (d < 480 * q) lod = 3;
-        want.push({ key, cx, cz, lod, d });
+        if (this.tiles.has(tkey)) this.unloadTile(tkey);
+        for (let cz = tz * TILE; cz < Math.min(this.rows, tz * TILE + TILE); cz++) {
+          for (let cx = tx * TILE; cx < Math.min(this.cols, tx * TILE + TILE); cx++) {
+            const d = this.chunkDistance(cx, cz, camPos);
+            const key = cz * this.cols + cx;
+            if (d > viewDistance) {
+              if (this.chunks.has(key) && d > viewDistance * 1.15) this.unload(key);
+              continue;
+            }
+            let lod = 4;
+            if (d < 55 * q) lod = 0;
+            else if (d < 120 * q) lod = 1;
+            else if (d < 240 * q) lod = 2;
+            else if (d < farLod) lod = 3;
+            want.push({ key, cx, cz, lod, d });
+          }
+        }
       }
     }
     want.sort((a, b) => a.d - b.d);
     let builds = 0;
     for (const w of want) {
+      if (w.tile) {
+        let t = this.tiles.get(w.key);
+        if (!t) {
+          if (builds >= budget) continue;
+          t = { tx: w.tx, tz: w.tz, mesh: null, dirty: false };
+          this.tiles.set(w.key, t);
+        }
+        if (!t.mesh || t.dirty) {
+          if (builds >= budget) continue;
+          this.buildTile(t);
+          builds++;
+        }
+        continue;
+      }
       let c = this.chunks.get(w.key);
       if (!c) {
         if (builds >= budget) continue;
@@ -240,9 +283,58 @@ export class Terrain {
         builds++;
       }
     }
-    this.stats.chunks = this.chunks.size;
+    // A block's chunks go only once its coarse mesh is up, so no holes show.
+    for (const [tkey, t] of this.tiles) {
+      if (!t.mesh) continue;
+      for (let cz = t.tz * TILE; cz < Math.min(this.rows, t.tz * TILE + TILE); cz++) {
+        for (let cx = t.tx * TILE; cx < Math.min(this.cols, t.tx * TILE + TILE); cx++) {
+          const key = cz * this.cols + cx;
+          if (this.chunks.has(key)) this.unload(key);
+        }
+      }
+      void tkey;
+    }
+    this.stats.chunks = this.chunks.size + this.tiles.size;
     this.stats.builds = builds;
     return builds;
+  }
+
+  buildTile(t) {
+    const size = TILE * CHUNK;
+    const geo = this.buildGeometry(t.tx * size, t.tz * size, LOD_STEPS[4], size);
+    if (t.mesh) {
+      t.mesh.geometry.dispose();
+      t.mesh.geometry = geo;
+    } else {
+      t.mesh = new THREE.Mesh(geo, this.material);
+      t.mesh.matrixAutoUpdate = false;
+      t.mesh.receiveShadow = true;
+      t.mesh.castShadow = false;
+      this.group.add(t.mesh);
+    }
+    t.dirty = false;
+  }
+
+  unloadTile(key) {
+    const t = this.tiles.get(key);
+    if (!t) return;
+    if (t.mesh) {
+      this.group.remove(t.mesh);
+      t.mesh.geometry.dispose();
+    }
+    this.tiles.delete(key);
+  }
+
+  /** Distance from the camera to the nearest edge of a square of cells. */
+  boxDistance(x0, z0, size, camPos) {
+    const W = this.world.width;
+    const D = this.world.depth;
+    const x1 = Math.min(x0 + size, W - 1);
+    const z1 = Math.min(z0 + size, D - 1);
+    const dx = Math.max(0, x0 - camPos.x, camPos.x - x1);
+    const dz = Math.max(0, z0 - camPos.z, camPos.z - z1);
+    const my = Math.max(0, this.world.heightAt(Math.min(Math.max(camPos.x, x0), x1), Math.min(Math.max(camPos.z, z0), z1)));
+    return Math.hypot(dx, dz, camPos.y - my);
   }
 
   /** Distance from the camera to a chunk's nearest edge. */
@@ -267,6 +359,13 @@ export class Terrain {
 
   /** Mark chunks overlapping a cell rectangle for rebuild (terrain edits). */
   invalidate(x0, z0, x1, z1) {
+    const size = TILE * CHUNK;
+    for (const t of this.tiles.values()) {
+      const tx0 = t.tx * size;
+      const tz0 = t.tz * size;
+      if (x1 < tx0 - 1 || x0 > tx0 + size + 1 || z1 < tz0 - 1 || z0 > tz0 + size + 1) continue;
+      t.dirty = true;
+    }
     for (const c of this.chunks.values()) {
       const cx0 = c.cx * CHUNK;
       const cz0 = c.cz * CHUNK;
@@ -291,16 +390,16 @@ export class Terrain {
     c.dirty = false;
   }
 
-  buildGeometry(cx, cz, step) {
+  buildGeometry(cx, cz, step, size = CHUNK) {
     const w = this.world;
     const W = w.width;
     const D = w.depth;
     const H = w.height;
     const data = this.data;
-    const x0 = cx * CHUNK;
-    const z0 = cz * CHUNK;
-    const x1 = Math.min(x0 + CHUNK, W - 1);
-    const z1 = Math.min(z0 + CHUNK, D - 1);
+    const x0 = size === CHUNK ? cx * CHUNK : cx;
+    const z0 = size === CHUNK ? cz * CHUNK : cz;
+    const x1 = Math.min(x0 + size, W - 1);
+    const z1 = Math.min(z0 + size, D - 1);
     const xs = [];
     for (let x = x0; x < x1 - 1e-6; x += step) xs.push(x);
     xs.push(x1);
@@ -391,6 +490,7 @@ export class Terrain {
 
   dispose() {
     for (const key of [...this.chunks.keys()]) this.unload(key);
+    for (const key of [...this.tiles.keys()]) this.unloadTile(key);
     this.scene.remove(this.group);
     this.material.dispose();
   }

@@ -17,6 +17,14 @@ export const DEFAULT_PARAMS = Object.freeze({
   climate: 0.5,
 });
 
+/** Cells between neighbouring mountain ranges. */
+const RANGE_SPACING = 560;
+
+/** Share of the land the mountain ranges take, from the mountains slider. */
+export function mountainShare(m) {
+  return m <= 0.02 ? 0 : 0.01 + 0.3 * Math.pow(m, 1.6);
+}
+
 function smoothstep(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -72,35 +80,67 @@ export function generateWorld(input, onProgress = () => {}) {
   const blank = p.mode === 'blank';
 
   // ---- 1. Elevation, temperature, moisture ------------------------------------
+  // Mountains rise only along a few ranges. A slow ridged field marks where
+  // ranges run; the mountains slider sets what share of the land they take.
+  // Foothills skirt each range and everywhere else is gently rolling lowland.
   onProgress(0, 'Raising the land');
-  for (let z = 0; z < D; z++) {
+  const E = new Float32Array(W * D);
+  const RN = new Float32Array(W * D);
+  const DET = new Float32Array(W * D);
+  const RID = new Float32Array(W * D);
+  for (let z = 0; z < D && !blank; z++) {
     const nz = z / (D - 1);
     for (let x = 0; x < W; x++) {
       const i = z * W + x;
       const nx = x / (W - 1);
+      const wx = x + 22 * nWarp(x / 140, z / 140);
+      const wz = z + 22 * nWarp(x / 140 + 31.7, z / 140 - 17.3);
+      const dx = nx * 2 - 1;
+      const dz = nz * 2 - 1;
+      const edge = Math.pow(dx ** 4 + dz ** 4, 0.25);
+      const falloff = smoothstep(0.6, 0.97, edge);
+      const cont = fbm(nCont, (wx / W) * 2.6, (wz / D) * 2.6, 4);
+      const detail = fbm(nDetail, wx / 46, wz / 46, 4);
+      E[i] = cont * 0.85 + detail * 0.2 + 0.17 + (p.land - 0.5) * 0.85 - falloff * 1.45;
+      DET[i] = detail;
+      RN[i] =
+        ridged(nMask, wx / RANGE_SPACING, wz / RANGE_SPACING, 3) *
+        (0.8 + 0.2 * fbm(nMask, x / 300 + 9.1, z / 300 - 4.3, 2));
+      RID[i] = ridged(nRidge, wx / 105, wz / 105, 5);
+    }
+    if ((z & 31) === 0) onProgress((z / D) * 0.3, 'Raising the land');
+  }
+  const frac = mountainShare(p.mountains);
+  let thr = Infinity;
+  if (!blank && frac > 0) {
+    const sample = [];
+    for (let i = 0; i < W * D; i += 7) if (E[i] > 0.04) sample.push(RN[i]);
+    sample.sort((a, b) => a - b);
+    if (sample.length) thr = sample[Math.min(sample.length - 1, Math.floor(sample.length * (1 - frac)))];
+  }
+  const relief = new Float32Array(W * D);
+  for (let z = 0; z < D; z++) {
+    const nz = z / (D - 1);
+    for (let x = 0; x < W; x++) {
+      const i = z * W + x;
       let h;
       if (blank) {
         h = -9;
       } else {
-        const wx = x + 22 * nWarp(x / 140, z / 140);
-        const wz = z + 22 * nWarp(x / 140 + 31.7, z / 140 - 17.3);
-        const dx = nx * 2 - 1;
-        const dz = nz * 2 - 1;
-        const edge = Math.pow(dx ** 4 + dz ** 4, 0.25);
-        const falloff = smoothstep(0.6, 0.97, edge);
-        const cont = fbm(nCont, (wx / W) * 2.6, (wz / D) * 2.6, 4);
-        const detail = fbm(nDetail, wx / 46, wz / 46, 4);
-        const e = cont * 0.85 + detail * 0.2 + 0.17 + (p.land - 0.5) * 0.85 - falloff * 1.45;
+        const e = E[i];
+        const core = smoothstep(thr, thr + 0.07, RN[i]);
+        const foot = smoothstep(thr - 0.14, thr + 0.02, RN[i]);
+        relief[i] = foot;
         if (e > 0) {
-          const lowland = Math.pow(e, 0.85) * 20;
-          const rid = ridged(nRidge, wx / 105, wz / 105, 5);
-          const mask = smoothstep(
-            -0.05,
-            0.4,
-            fbm(nMask, x / 240, z / 240, 3) + (p.mountains - 0.5) * 0.9,
-          );
+          // Lowland keeps only a trace of the small bumps; foothills keep them all.
+          const rough = 0.14 + 0.86 * foot;
+          const eh = Math.max(0, e - DET[i] * 0.2 * (1 - rough));
+          const lowland = Math.pow(eh, 0.85) * (13 + 9 * foot);
           const inland = smoothstep(0.02, 0.22, e);
-          const mtn = Math.pow(rid, 2.1) * mask * inland * 64 * (0.35 + p.mountains * 0.9);
+          const rid = RID[i];
+          const mtn =
+            Math.pow(rid, 2.1) * core * inland * 64 * (0.55 + p.mountains * 0.7) +
+            rid * foot * inland * 5;
           h = 0.25 + lowland + mtn;
         } else {
           h = Math.max(-34, e * 42);
@@ -122,7 +162,7 @@ export function generateWorld(input, onProgress = () => {}) {
         (h > 0 && h < 3 ? 0.06 : 0);
       M[i] = clamp01(m);
     }
-    if ((z & 31) === 0) onProgress((z / D) * 0.5, 'Raising the land');
+    if ((z & 31) === 0) onProgress(0.3 + (z / D) * 0.2, 'Raising the land');
   }
 
   // ---- 2. Rain wears the land -----------------------------------------------------
@@ -134,7 +174,7 @@ export function generateWorld(input, onProgress = () => {}) {
   // ---- 3. Volcanoes --------------------------------------------------------------
   onProgress(0.65, 'Kindling the deep fires');
   const isVolcano = new Uint8Array(W * D);
-  if (!blank) placeVolcanoes(world, p, base, isVolcano);
+  if (!blank) placeVolcanoes(world, p, base, isVolcano, relief);
 
   // ---- 4. Biomes, flora, final layers -------------------------------------------
   onProgress(0.75, 'Seeding the wilds');
@@ -176,12 +216,13 @@ export function generateWorld(input, onProgress = () => {}) {
   return world;
 }
 
-function placeVolcanoes(world, p, base, isVolcano) {
+function placeVolcanoes(world, p, base, isVolcano, relief) {
   const W = world.width;
   const D = world.depth;
   const H = world.height;
   const rand = mulberry32(base + 99);
-  const count = Math.max(1, Math.round((W / 256) * (0.45 + p.mountains * 1.1)));
+  // Volcanoes break through where the land is already restless: in the ranges.
+  const count = p.mountains < 0.08 ? 0 : Math.max(1, Math.round((W / 512) * (0.3 + p.mountains * 1.4)));
   const minSpacing = W / 4;
   const margin = Math.max(30, W * 0.12);
   const vents = [];
@@ -190,6 +231,7 @@ function placeVolcanoes(world, p, base, isVolcano) {
     const z = Math.floor(margin + rand() * (D - margin * 2));
     const h = H[z * W + x];
     if (h < 3 || h > 30) continue;
+    if (relief[z * W + x] < 0.3 && attempt < 450) continue;
     if (vents.some((v) => Math.hypot(v.x - x, v.z - z) < minSpacing)) continue;
     vents.push({ x, z, radius: Math.round(10 + rand() * 7) });
   }

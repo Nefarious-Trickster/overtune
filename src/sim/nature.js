@@ -141,22 +141,56 @@ export function strike(world, sim, x, z) {
 }
 
 /** Start or strengthen a rain storm at a point. */
-export function addRain(world, x, z, radius, days = 12) {
+export function addRain(world, x, z, radius, days = 40, natural = false) {
   for (const s of world.storms) {
     if (Math.hypot(s.x - x, s.z - z) < Math.max(3, s.radius * 0.5)) {
-      s.days = Math.min(60, s.days + days * 0.25);
-      s.radius = Math.max(s.radius, radius);
+      s.days = Math.min(150, s.days + days * 0.25);
+      s.life = Math.max(s.life ?? s.days, (s.age ?? 0) + s.days);
+      s.base = Math.max(s.base ?? s.radius, radius);
+      s.natural = s.natural && natural;
       return s;
     }
   }
-  const s = { x, z, radius, days };
+  const seed = Math.floor(Math.random() * 1e6);
+  // Rain falls hardest under a few cells inside the storm, which drift and come and go.
+  const cells = [];
+  const n = 2 + Math.floor(Math.random() * 3) + Math.floor(radius / 14);
+  for (let k = 0; k < n; k++) {
+    cells.push({ a: Math.random() * Math.PI * 2, d: Math.sqrt(Math.random()) * 0.6, r: 0.3 + Math.random() * 0.25, ph: Math.random() * 6.28, sp: 0.04 + Math.random() * 0.08 });
+  }
+  const s = { x, z, radius, base: radius, days, life: days, age: 0, seed, cells, natural };
   world.storms.push(s);
   return s;
 }
 
+/**
+ * How hard a storm rains, 0..1: it builds, rains at its height, and dies away,
+ * with bursts and lulls on the way. `t` is the storm's age in days.
+ */
+export function stormStrength(s, t = s.age ?? 0) {
+  const life = Math.max(1, s.life ?? s.days ?? 1);
+  const k = t / life;
+  const envelope = Math.min(1, k / 0.15) * Math.min(1, (1 - k) / 0.3 + 0.05);
+  const seed = (s.seed ?? 0) % 1000;
+  const bursts = 0.62 + 0.24 * Math.sin(t * 0.55 + seed) + 0.14 * Math.sin(t * 1.7 + seed * 2.3);
+  return Math.max(0, Math.min(1, envelope * bursts));
+}
+
+/** Where a storm's rain cell is now, and how hard it rains there (0..1). */
+export function cellNow(s, c, t = s.age ?? 0) {
+  const a = c.a + t * c.sp;
+  const d = c.d * (0.8 + 0.2 * Math.sin(t * 0.3 + c.ph));
+  return {
+    x: s.x + Math.cos(a) * d * s.radius,
+    z: s.z + Math.sin(a) * d * s.radius,
+    r: c.r * s.radius,
+    w: stormStrength(s, t) * (0.55 + 0.45 * Math.sin(t * 0.8 + c.ph)),
+  };
+}
+
 /** Is a point under a rain storm? */
 function raining(world, x, z) {
-  for (const s of world.storms) if ((x - s.x) ** 2 + (z - s.z) ** 2 < s.radius * s.radius) return true;
+  for (const s of world.storms) if ((x - s.x) ** 2 + (z - s.z) ** 2 < s.radius * s.radius && stormStrength(s) > 0.2) return true;
   return false;
 }
 
@@ -335,13 +369,24 @@ export function syncWind(world) {
 export class WeatherSystem {
   tick(world, sim) {
     updateWind(world);
+    this.weather(world);
     if (!world.storms.length) return;
     const W = world.width;
     for (const s of world.storms) {
       s.days--;
       s.age = (s.age ?? 0) + 1;
-      s.x += (0.03 + WIND.speed * 0.08) * WIND.x; // the wind carries storms along
-      s.z += (0.03 + WIND.speed * 0.08) * WIND.z;
+      s.life ??= s.age + s.days;
+      s.base ??= s.radius;
+      const seed = (s.seed ?? 0) % 1000;
+      // The wind carries storms along, and they wander about its line.
+      const heading = Math.atan2(WIND.z, WIND.x) + Math.sin(s.age * 0.13 + seed) * 0.55;
+      const speed = 0.12 + WIND.speed * 0.45;
+      s.x += Math.cos(heading) * speed;
+      s.z += Math.sin(heading) * speed;
+      // They swell and shrink as they go.
+      s.radius = s.base * (0.85 + 0.2 * Math.sin(s.age * 0.09 + seed) + 0.1 * stormStrength(s));
+      const strength = stormStrength(s);
+      const cells = (s.cells ?? []).map((c) => cellNow(s, c));
       const r = s.radius;
       const x0 = Math.max(0, Math.floor(s.x - r));
       const z0 = Math.max(0, Math.floor(s.z - r));
@@ -352,15 +397,26 @@ export class WeatherSystem {
         for (let x = x0; x <= x1; x++) {
           const d = Math.hypot(x - s.x, z - s.z) / r;
           if (d >= 1) continue;
+          // A light rain all under the cloud, heavy under the cells.
+          let wet = strength * 0.35 * (1 - d * d);
+          for (const c of cells) {
+            const e = Math.hypot(x - c.x, z - c.z) / c.r;
+            if (e < 1) wet = Math.max(wet, c.w * (1 - e * e));
+          }
+          if (wet < 0.05) continue;
           const i = z * W + x;
-          if (world.fires.delete(i)) changed = true;
+          if (wet > 0.2 && world.fires.delete(i)) changed = true;
           if (world.height[i] <= 0) continue;
-          world.moisture[i] = Math.min(255, world.moisture[i] + Math.round(3 * (1 - d * d) + 0.5));
-          const before = world.biome[i];
-          const b = reclassify(world, i);
-          if (b !== before) changed = true;
+          // Weather that comes on its own passes; the rain a god calls down changes the land.
+          if (!s.natural) {
+            world.moisture[i] = Math.min(255, world.moisture[i] + Math.round(4 * wet + 0.3));
+            const before = world.biome[i];
+            const b = reclassify(world, i);
+            if (b !== before) changed = true;
+          }
           // Rain quickens plants toward a little more than the land would grow alone.
-          const target = Math.min(255, Math.round(naturalFlora(world, i, b) * 1.15));
+          const b = world.biome[i];
+          const target = Math.min(255, Math.round(naturalFlora(world, i, b) * (s.natural ? 1 : 1.15)));
           if (target > world.flora[i] && b !== Biome.WATER) {
             world.regrow.set(i, Math.max(world.regrow.get(i) ?? 0, target));
           }
@@ -369,6 +425,22 @@ export class WeatherSystem {
       if (changed) sim.changed(x0, z0, x1 + 1, z1 + 1);
     }
     world.storms = world.storms.filter((s) => s.days > 0 && s.x > -s.radius && s.z > -s.radius && s.x < W + s.radius && s.z < world.depth + s.radius);
+  }
+
+  /** Now and then a storm blows in on its own, more often in spring and autumn. */
+  weather(world) {
+    if (world.params?.mode === 'blank' || world.naturalWeather === false) return;
+    const area = (world.width * world.depth) / (1024 * 1024);
+    const season = Math.floor(((world.day % 360) + 360) % 360 / 90);
+    const chance = 0.035 * area * [1.3, 0.7, 1.4, 0.9][season];
+    const natural = world.storms.filter((s) => s.natural).length;
+    if (natural >= 1 + Math.round(area * 2) || Math.random() > chance) return;
+    // Upwind, somewhere over the land or the sea.
+    const x = Math.random() * world.width;
+    const z = Math.random() * world.depth;
+    const i = Math.round(z) * world.width + Math.round(x);
+    if (world.height[i] > 0 && world.moisture[i] < 90) return; // seldom over dry land
+    addRain(world, x, z, 16 + Math.random() * 26, 25 + Math.random() * 45, true);
   }
 }
 
