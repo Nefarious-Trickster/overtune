@@ -7,6 +7,21 @@ import { hash2 } from '../sim/rng.js';
 
 const hot = (r, g, b) => new THREE.Color(r, g, b);
 
+/** A round fade for flood water: solid in the middle, gone at the rim. */
+function floodTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 20, 64, 64, 64);
+  grad.addColorStop(0, '#fff');
+  grad.addColorStop(0.75, '#ddd');
+  grad.addColorStop(1, '#000');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  return t;
+}
+
 // ---------------------------------------------------------------- brush ring
 
 class BrushRing {
@@ -90,6 +105,12 @@ export class Effects {
 
     this.puffGeo = new THREE.IcosahedronGeometry(1, 1);
 
+    // Disasters: falling stars on their way down, and flood waters by event.
+    this.stars = [];
+    this.floods = new Map();
+    this.starMaterial = new THREE.MeshBasicMaterial({ color: hot(9, 5, 2.2) });
+    this.floodTexture = floodTexture();
+
     // Fire: flames, sparks, smoke and glow (fire.js).
     this.fire = new FireView(view);
 
@@ -147,6 +168,68 @@ export class Effects {
     this.puff(x, y, z, 0xffd27a, radius * 1.2, 0.7);
   }
 
+  /** A falling star: a bright head streaking down to the ground, then the blast. */
+  meteor(x, z, r) {
+    const y = Math.max(0, this.view.data.heightAt(x, z));
+    const head = new THREE.Mesh(this.puffGeo, this.starMaterial);
+    head.scale.setScalar(Math.max(0.8, r * 0.18));
+    const from = new THREE.Vector3(x - 60, y + 140, z - 35);
+    head.position.copy(from);
+    this.scene.add(head);
+    this.stars.push({ head, from, to: new THREE.Vector3(x, y, z), t: 0, r, trail: 0 });
+  }
+
+  blast(x, z, r) {
+    const y = Math.max(0, this.view.data.heightAt(x, z));
+    this.flash = 1.4;
+    this.puff(x, y, z, 0xfff0c0, r * 2.2, 0.6);
+    for (let k = 0; k < 10; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.random() * r * 1.4;
+      this.puff(x + Math.cos(a) * d, y, z + Math.sin(a) * d, k < 4 ? 0xff8a3a : 0x5a5048, r * (0.6 + Math.random() * 0.6), 1.6 + Math.random() * 1.5);
+    }
+    this.view.controls.shake?.(1.2);
+  }
+
+  /** Dust where buildings fell in an earthquake. */
+  dust(points) {
+    for (const [x, z] of points.slice(0, 40)) {
+      const y = Math.max(0, this.view.data.heightAt(x, z));
+      this.puff(x, y, z, 0xb7a68c, 2.4, 2.2);
+    }
+  }
+
+  /** Smoke and fire from an erupting volcano. */
+  plume(x, z) {
+    const y = Math.max(0, this.view.data.heightAt(x, z)) + 1;
+    for (let k = 0; k < 3; k++) {
+      this.puff(x + (Math.random() - 0.5) * 3, y + Math.random() * 3, z + (Math.random() - 0.5) * 3, k ? 0x3a3532 : 0xff7a2a, k ? 5 + Math.random() * 4 : 2.5, k ? 4 + Math.random() * 2 : 0.9);
+    }
+  }
+
+  /** Flood water, a sheet at its level that thins out to its edge. */
+  water(id, x, z, r, level) {
+    let mesh = this.floods.get(id);
+    if (!mesh) {
+      const mat = new THREE.MeshStandardMaterial({ color: 0x4b7480, roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.82, alphaMap: this.floodTexture, depthWrite: false });
+      mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 72).rotateX(-Math.PI / 2), mat);
+      mesh.renderOrder = 2;
+      this.scene.add(mesh);
+      this.floods.set(id, mesh);
+    }
+    mesh.position.set(x, level, z);
+    mesh.scale.setScalar(r);
+  }
+
+  dryUp(id) {
+    const mesh = this.floods.get(id);
+    if (!mesh) return;
+    this.scene.remove(mesh);
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+    this.floods.delete(id);
+  }
+
   // ---- per frame
 
   update(dt, time) {
@@ -179,6 +262,21 @@ export class Effects {
     }
     this.puffs = this.puffs.filter((x) => x.life > 0);
     this.flash = Math.max(0, this.flash - dt * 3.5);
+    for (const st of this.stars) {
+      st.t = Math.min(1, st.t + dt / 0.55);
+      st.head.position.lerpVectors(st.from, st.to, st.t * st.t);
+      st.trail -= dt;
+      if (st.trail <= 0) {
+        st.trail = 0.03;
+        const p = st.head.position;
+        this.puff(p.x, p.y, p.z, 0xffb070, st.r * 0.35, 0.5);
+      }
+      if (st.t >= 1) {
+        this.scene.remove(st.head);
+        this.blast(st.to.x, st.to.z, st.r);
+      }
+    }
+    this.stars = this.stars.filter((st) => st.t < 1);
 
     if (view.world) {
       this.fire.update(view.world, time, dt);
@@ -195,6 +293,9 @@ export class Effects {
     for (const p of this.puffs) this.scene.remove(p.mesh);
     this.bolts = [];
     this.puffs = [];
+    for (const st of this.stars) this.scene.remove(st.head);
+    this.stars = [];
+    for (const id of [...this.floods.keys()]) this.dryUp(id);
     this.storms.clear();
     this.fire.clear();
     this.ring.hide();

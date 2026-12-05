@@ -9,11 +9,13 @@ import { randomSeedString } from './sim/rng.js';
 import { OVERLAYS } from './render/overlays.js';
 import * as saves from './io/saves.js';
 import { GodHand } from './ui/hotbar.js';
+import { ChronicleBook } from './ui/chronicle.js';
 import { versionOf } from './build.js';
 import { LifeSystem } from './sim/life.js';
 import { SettlementSystem } from './sim/settlements.js';
 import { FireSystem, WeatherSystem, GrowthSystem, syncWind } from './sim/nature.js';
 import { seedPeoples, passYears } from './sim/history.js';
+import { DisasterSystem, RATE_NAMES } from './sim/disasters.js';
 import { DAYS_PER_YEAR } from './sim/simulation.js';
 
 const TITLE_SEED = 'raven-crown-7031';
@@ -189,6 +191,7 @@ $('new-form').addEventListener('submit', async (e) => {
     climate: $('nw-climate').value / 100,
   };
   const years = params.mode === 'blank' ? 0 : +f.get('history');
+  const disasterRate = f.get('disasters') ?? 'normal';
   const races = f.getAll('race');
   if (!(await leaveCurrentWorld())) return;
   hideModal('new-world');
@@ -196,6 +199,7 @@ $('new-form').addEventListener('submit', async (e) => {
   showLoading(params.mode === 'blank' ? 'Filling the sea' : 'Shaping the world');
   try {
     const world = await generate(resolveParams(params), setLoading);
+    world.disasterRate = disasterRate;
     if (years > 0 && races.length) {
       // Peoples first, then the years run on before the player sees it.
       seedPeoples(world, races);
@@ -218,7 +222,7 @@ $('new-form').addEventListener('submit', async (e) => {
 /** A simulation of a world with every system running. */
 function makeSim(world) {
   const sim = new Simulation(world);
-  sim.systems.push(new LifeSystem(), new SettlementSystem(), new FireSystem(), new WeatherSystem(), new GrowthSystem());
+  sim.systems.push(new LifeSystem(), new SettlementSystem(), new FireSystem(), new WeatherSystem(), new GrowthSystem(), new DisasterSystem());
   return sim;
 }
 
@@ -310,6 +314,7 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
     else if (type === 'death') onDeath(data);
     else if (type === 'settlement') view.settlements.dirty = true;
     else if (type === 'chronicle') onChronicle();
+    else if (type === 'disaster' && !world.hurry) onDisaster(data);
     else if (type === 'season') {
       // Fields change colour and crop with the farming year.
       for (const st of world.settlements) for (const f of st.fields) view.markChanged({ x0: f.x, z0: f.z, x1: f.x + 3, z1: f.z + 3, what: 'surface' });
@@ -326,6 +331,36 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
     if (game.mode === 'playing') hud.showHint('Press 1–9 for a power, then click the land · P for all powers · Right-click puts it down');
   }, 7600);
   $('view').focus();
+}
+
+/** Show what a disaster does: the view only draws, the sim has done the rest. */
+function onDisaster(d) {
+  const fx = view.effects;
+  const cam = view.controls.cur;
+  const near = Math.max(0, 1 - Math.hypot(d.x - cam.x, d.z - cam.z) / 260);
+  switch (d.kind) {
+    case 'shake':
+      view.controls.shake(d.strength * near * 1.4);
+      fx.dust(d.ruins ?? []);
+      break;
+    case 'strike':
+      fx.lightning(d.x, d.z);
+      break;
+    case 'incoming':
+      fx.meteor(d.x, d.z, d.r);
+      break;
+    case 'erupting':
+      fx.plume(d.x, d.z);
+      if (d.day < 3) view.controls.shake(0.4 * near);
+      break;
+    case 'water':
+      fx.water(d.id, d.x, d.z, d.r, d.level);
+      break;
+    case 'flood':
+    case 'tsunami':
+      if (d.phase === 'end') fx.dryUp(d.id);
+      break;
+  }
 }
 
 /** Chronicle events worth a line in the feed, and those that are bad news. */
@@ -513,6 +548,14 @@ $('p-quit').onclick = async () => {
   showTitle();
 };
 $('hud-menu').onclick = openPause;
+const book = new ChronicleBook();
+function openBook() {
+  if (game.mode !== 'playing') return;
+  book.open(game.world);
+  showModal('chronicle');
+}
+$('hud-book').onclick = openBook;
+$('p-book').onclick = openBook;
 
 // ---------------------------------------------------------------- title buttons and modals
 
@@ -523,7 +566,20 @@ $('btn-settings').onclick = openSettings;
 
 function openSettings() {
   for (const r of document.querySelectorAll('#set-quality input')) r.checked = r.value === view.qualityKey;
+  const w = game.mode === 'playing' ? game.world : null;
+  $('set-disasters-row').classList.toggle('disabled', !w);
+  for (const r of document.querySelectorAll('#set-disasters input')) {
+    r.checked = r.value === (w?.disasterRate ?? 'normal');
+    r.disabled = !w;
+  }
   showModal('settings');
+}
+for (const r of document.querySelectorAll('#set-disasters input')) {
+  r.addEventListener('change', () => {
+    if (!r.checked || !game.world) return;
+    game.world.disasterRate = r.value;
+    toast(`Disasters: ${RATE_NAMES[r.value]}`);
+  });
 }
 for (const r of document.querySelectorAll('#set-quality input')) {
   r.addEventListener('change', () => {
@@ -578,6 +634,9 @@ window.addEventListener('keydown', (e) => {
     case 'F3':
       e.preventDefault();
       hud.toggleDebug();
+      break;
+    case 'KeyC':
+      if (!e.ctrlKey && !e.metaKey) openBook();
       break;
     case 'Slash':
       if (e.shiftKey) showModal('controls');

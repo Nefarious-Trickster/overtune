@@ -210,6 +210,19 @@ export class GodCamera {
     const under = Math.max(0, this.world.sampleHeight(cam.position.x, cam.position.z)) + 2.5;
     if (cam.position.y < under) cam.position.y = under;
     cam.lookAt(c.x, c.y, c.z);
+    // The earth shakes: the camera trembles, less as it dies away.
+    if (this.shaking > 0.001) {
+      const a = this.shaking * (0.4 + c.dist * 0.012);
+      cam.position.x += (Math.random() - 0.5) * a;
+      cam.position.y += (Math.random() - 0.5) * a * 0.6;
+      cam.position.z += (Math.random() - 0.5) * a;
+      this.shaking *= Math.exp(-dt * 1.6);
+    }
+  }
+
+  /** Tremble for a moment, harder the bigger the amount. */
+  shake(amount) {
+    this.shaking = Math.min(2, (this.shaking ?? 0) + amount);
   }
 }
 

@@ -473,6 +473,8 @@ export function workBoost(world, s, kind) {
     else if (b.type === 'fishery' && kind === 'fish') f *= 1.35;
     else if (b.type === 'bakery' && kind === 'farm') f *= 1.15;
   }
+  // Blighted fields give little.
+  if (kind === 'farm' && s.blight > 0) f *= 0.3;
   return f;
 }
 

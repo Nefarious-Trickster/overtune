@@ -88,6 +88,9 @@ export class World {
     this.wars = [];
     /** Armies in the field. */
     this.armies = [];
+    /** Disasters under way (see disasters.js), and how often nature sends them. */
+    this.events = [];
+    this.disasterRate = 'normal';
   }
 
   index(x, z) {
@@ -185,6 +188,8 @@ export class World {
       era: this.era,
       wars: this.wars,
       armies: this.armies,
+      events: this.events,
+      disasterRate: this.disasterRate,
     };
   }
 
@@ -205,6 +210,8 @@ export class World {
     this.era = meta.era ?? null;
     this.wars = meta.wars ?? [];
     this.armies = meta.armies ?? [];
+    this.events = meta.events ?? [];
+    this.disasterRate = meta.disasterRate ?? 'normal';
   }
 
   /**

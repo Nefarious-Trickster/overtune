@@ -34,6 +34,8 @@ const SWATCHES = {
   orcCloth: ['#5a4030', '#3a2e26', '#6a2a20', '#4a3a2a', '#7a6a50', '#2e2620', '#6a5a40'],
   // Soldiers wear their realm's banner colours (the same order as BANNERS in settlements.js).
   banner: BANNERS,
+  // The plague-stricken go pale and grey-green.
+  sick: ['#a8b490'],
 };
 
 const PALETTE = [];
@@ -59,6 +61,7 @@ function coloursFor(c, out) {
       out[1] = c.age > DAYS_PER_YEAR * 52 * raceOf(c).life ? GREY_HAIR : pick(r ? `${r}Hair` : 'hair', s >> 5);
       out[2] = pick(cloth, s >> 8);
       out[3] = (s >> 12) % 3 === 0 ? pick(cloth, s >> 14) : pick('legs', s >> 14);
+      if (c.sick) out[0] = SLOT.sick;
       if (c.tabard >= 0) {
         out[2] = SLOT.banner + c.tabard;
         out[3] = pick('legs', s >> 14);

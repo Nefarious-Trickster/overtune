@@ -71,6 +71,15 @@
           <label><input type="checkbox" name="race" value="orc" checked> Orcs</label>
         </div>
       </div>
+      <div class="field" id="nw-disasters-row">
+        <span>Disasters</span>
+        <div class="seg" id="nw-disasters">
+          <label><input type="radio" name="disasters" value="off"><b>Off</b><small>None of nature's own</small></label>
+          <label><input type="radio" name="disasters" value="rare"><b>Rare</b><small>One in a lifetime</small></label>
+          <label><input type="radio" name="disasters" value="normal" checked><b>Normal</b><small>Every few years</small></label>
+          <label><input type="radio" name="disasters" value="often"><b>Often</b><small>A hard world</small></label>
+        </div>
+      </div>
       <div id="nw-sliders" class="sliders">
         <label class="slider"><span>Land</span><input type="range" id="nw-land" min="0" max="100" value="50"><em>Islands</em><em>Continents</em></label>
         <label class="slider"><span>Mountains</span><input type="range" id="nw-mountains" min="0" max="100" value="50"><em>Gentle</em><em>Towering</em></label>
@@ -103,12 +112,26 @@
       <button id="p-save">Save</button>
       <button id="p-save-as">Save as new…</button>
       <button id="p-export">Export to file</button>
+      <button id="p-book">Chronicle</button>
       <button id="p-years">Let years pass…</button>
       <button id="p-load">Load world…</button>
       <button id="p-settings">Settings</button>
       <button id="p-controls">Controls</button>
       <button id="p-quit" class="ghost">Quit to title</button>
     </nav>
+  </div>
+</section>
+
+<!-- ============================================================ chronicle -->
+<section id="chronicle" class="modal" hidden>
+  <div class="panel wide book">
+    <header><h2 id="book-title">The Chronicle</h2><button class="x" data-close aria-label="Close">×</button></header>
+    <div class="book-tools">
+      <div class="tabs" id="book-tabs"></div>
+      <input id="book-search" type="search" placeholder="Search names and places" autocomplete="off">
+      <button type="button" id="book-order" class="ghost small">Newest first</button>
+    </div>
+    <div id="book-pages" class="book-pages"></div>
   </div>
 </section>
 
@@ -134,6 +157,16 @@
       </div>
     </div>
     <p class="hint">Choose Low or Medium if the world feels slow to move around.</p>
+    <div class="field" id="set-disasters-row">
+      <span>Disasters in this world</span>
+      <div class="seg" id="set-disasters">
+          <label><input type="radio" name="disasters" value="off"><b>Off</b><small>None of nature's own</small></label>
+          <label><input type="radio" name="disasters" value="rare"><b>Rare</b><small>One in a lifetime</small></label>
+          <label><input type="radio" name="disasters" value="normal" checked><b>Normal</b><small>Every few years</small></label>
+          <label><input type="radio" name="disasters" value="often"><b>Often</b><small>A hard world</small></label>
+        </div>
+    </div>
+    <p class="hint">How often earthquakes, floods, storms, plague and the like come of themselves. You can always cast them as powers.</p>
   </div>
 </section>
 
@@ -152,6 +185,7 @@
       <dt>Left mouse</dt><dd>Use the power (hold for land, rain and spawning)</dd>
       <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Brush smaller or larger</dd>
       <dt><kbd>P</kbd></dt><dd>All powers</dd>
+      <dt><kbd>C</kbd></dt><dd>The chronicle: the world's history</dd>
       <dt>Right-click, <kbd>Esc</kbd></dt><dd>Put the power down</dd>
       <dt><kbd>Space</kbd></dt><dd>Pause or resume time</dd>
       <dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>Slower or faster time</dd>
@@ -208,6 +242,7 @@
   <div id="topbar">
     <div class="world-id"><b id="hud-name"></b><span id="hud-date"></span><span id="hud-pop"></span></div>
     <div class="speeds" id="speeds"></div>
+    <button id="hud-book" class="icon" title="Chronicle (C)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4z"/><path d="M20 4.5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></button>
     <button id="hud-menu" class="icon" title="Menu (Esc)">☰</button>
   </div>
   <div id="overlay-bar">
