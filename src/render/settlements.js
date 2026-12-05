@@ -700,6 +700,42 @@ export class SettlementView {
       el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) translate(-50%, -100%)`;
       el.style.opacity = (dist > 450 ? Math.max(0, 1 - (dist - 450) / 250) : 1).toFixed(2);
     }
+    // Armies in the field: who, how many, and what they are about.
+    const PHASES = { muster: 'Mustering', march: 'On the march', meet: 'Marching to battle', battle: 'In battle', siege: 'Besieging', home: 'Going home' };
+    for (const a of world.armies ?? []) {
+      const key = `army${a.id}`;
+      seen.add(key);
+      let el = this.labels.get(key);
+      const side = world.settlements.find((o) => o.id === a.side);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'place army';
+        el.innerHTML = '<b></b><small></small>';
+        el.addEventListener('click', () => this.view.controls.lookAt(a.x, a.z));
+        this.labelRoot.append(el);
+        this.labels.set(key, el);
+      }
+      const target = a.phase === 'siege' ? world.settlements.find((o) => o.id === a.target) : null;
+      const text = `Army of ${side ? (rankOf(side) >= 5 ? `the ${side.realm ?? side.name}` : side.name) : 'the fallen'}`;
+      const sub = `${a.members.length} · ${target ? `Besieging ${target.name}` : PHASES[a.phase] ?? ''}`;
+      if (el.dataset.t !== text + sub) {
+        el.dataset.t = text + sub;
+        el.firstChild.textContent = text;
+        el.lastChild.textContent = sub;
+        if (side) el.style.setProperty('--banner', bannerOf(side));
+        el.classList.toggle('fighting', a.phase === 'battle');
+      }
+      _v.set(a.x, this.view.data.heightAt(a.x, a.z) + 2.4, a.z);
+      const dist = _v.distanceTo(cam.position);
+      _v.project(cam);
+      const show = _v.z < 1 && dist < 600 && dist > 4 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1;
+      el.hidden = !show;
+      if (!show) continue;
+      const px = (_v.x * 0.5 + 0.5) * rect.width;
+      const py = (-_v.y * 0.5 + 0.5) * rect.height;
+      el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) translate(-50%, -100%)`;
+      el.style.opacity = (dist > 400 ? Math.max(0, 1 - (dist - 400) / 200) : 1).toFixed(2);
+    }
     for (const [id, el] of this.labels) {
       if (!seen.has(id)) {
         el.remove();

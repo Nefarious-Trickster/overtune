@@ -21,6 +21,14 @@ Built in phases; each one is playable before the next begins.
 | 9 | War | |
 | 10 | Divine mode, expeditions, music, polish | |
 
+### History, kingdoms and war (latest)
+
+- **Let years pass:** a new world can start with 25, 60, 120 or 250 years of history already played out, from a few bands of the peoples you pick; or, in a running world, the pause menu skips ahead 10 to 200 years. The years run as fast as the computer allows, with a Stop button, and the chronicle records everything that happened.
+- **Daily life:** people work long stints, sit on benches by the well, fountain, tavern and market or on logs round the campfire, stand talking in small groups, and rest at home. Shepherds lead their flocks out to graze and back to the pen.
+- **Realms:** a kingdom has a name in its people's tongue (the Kingdom, Realm, Hold or Horde of its capital), one banner flown by every town sworn to it, and a royal road to each. Rulers are styled by their people and sex (King or Queen, High King, Thane-King, Warlord), belong to a house, and pass the crown to their children, then their kin; a name used again takes a number. Cities send settlers out to found new towns sworn to them. A great sworn city with an ambitious lord may throw off its oath. A place emptied by war, plague or hunger dwindles to a lesser stage.
+- **Becoming a kingdom:** a city with 110 people, three settlements sworn to it, 300 people in its realm, a keep, stone walls and a great temple.
+- **War:** ambitious, cruel or old-enemy rulers of cities and kingdoms declare war on their neighbours, a few wars at a time across the world, and rest for some years after one. Each side calls up a share of the fighting folk near its capital (no town gives more than three in ten), musters them outside its walls, and marches in column along the roads in its banner's colours. Defenders march out to meet an army loose in their lands; armies that meet form lines and fight it out until one side breaks. Besiegers ring a town, cut off its food, and storm it when they are strong enough; walls, palisades and keeps hold out longer. A fallen town swears to its conqueror, a cruel one sacks and burns it first, and when a capital falls its realm falls with it. Wars end in conquest or a weary peace. Armies carry labels saying where they are going; the settlement panel shows the realm, its ruler's house and who it is at war with.
+
 ### Realistic look
 
 The world is drawn to look real rather than painted:
@@ -32,7 +40,7 @@ The world is drawn to look real rather than painted:
 - **Trees and rocks:** oaks, ashes, pines, twisted swamp trees, dead trees and bushes grown with ez-tree, with photo bark and leaves; boulders from photo scans. Further out, each tree is a card drawn from its own model, so the forest reads the same at every distance, and the cards cast tree-shaped shadows.
 - **Buildings:** houses assembled from the Medieval Village kit, with normal maps and open shutters; tents, roundhouses, granaries, pens, standing stones, wells, smithies, windmills, markets, chapels, temples, keeps, palisades and stone walls made in code and dressed in photo textures (thatch, daub, bark, planks, stone, slate, cobbles, hide).
 
-### Performance in big worlds (latest)
+### Performance in big worlds
 
 - People far from the camera are drawn with a simplified model and no shadow; anyone off screen is not drawn. A busy 1,200-person view went from about 6 million triangles to 1.3 million.
 - Path searching uses flat typed arrays instead of maps, at most four new searches run per frame, and goals that just failed are not searched again for a few days.
@@ -54,7 +62,7 @@ The world is drawn to look real rather than painted:
 - **Planned towns:** from the village on, a settlement lays out a square and main streets heading toward its neighbours and open land, bending round steep ground; lanes branch off as it grows. Houses stand on plots along the streets with their doors on the street, and builders level each plot on a slope. Civic buildings take the square and the main street, workshops the main streets, farmsteads the edge with a patchwork of fields around them, and camps for timber, stone and fish go out where those are found. Towns cobble their square and main streets; cities their lanes too.
 - **Roads between places:** tracks are found over the easiest ground to the nearest neighbours.
 - **Walls that make sense:** palisades and stone walls follow the edge of the built-up land, step around steep faces, leave gaps where cliffs or water already guard the town, open in gates where streets leave, and keep to the settlement's own ground, so neighbouring towns' walls never meet.
-- **A sixth stage, the kingdom:** a city takes the settlements within reach as vassals, who send it tribute. With 170 people, two vassals, a keep, stone walls and a great temple it becomes a kingdom, and raises a castle around its keep that grows through five sizes as the realm grows.
+- **A sixth stage, the kingdom:** a city takes the settlements within reach as vassals, who send it tribute. With enough people, vassals, a keep, stone walls and a great temple it becomes a kingdom, and raises a castle around its keep that grows through five sizes as the realm grows.
 - **More buildings:** farmsteads, barns, bakeries, taverns, woodcutters' camps, quarries, fishing huts with jetties, stables, churchyards and fountains, each with an effect.
 - **People with lives:** everyone has a house; they go home to rest and are out of sight indoors, children play at their door or in the square, the old sit in the square, people drop in at the tavern, market, chapel or well, harvests go to the granary or barn, and in a town people keep to the streets. A walker blocked by water finds a way round.
 - **Room to grow:** larger maps (384 to 1024 cells), daughter settlements founded 50 to 80 cells away, and much larger towns.
@@ -171,6 +179,6 @@ After changing any file the game loads, run `npm run stamp`. It adds a hash of e
 npm test
 ```
 
-Runs the simulation tests under Node (no dependencies to install): determinism, ocean edges, biome coverage, sliders, blank ocean, volcanoes, lakes, save round trips and the clock; shaping, fire, rain, regrowth and creatures; camps forming, working, building, becoming villages, splitting, starving, losing homes to fire and flood, and saving; and the four peoples' lifespans, names, opinions, rulers and layouts.
+Runs the simulation tests under Node (no dependencies to install): determinism, ocean edges, biome coverage, sliders, blank ocean, volcanoes, lakes, save round trips and the clock; shaping, fire, rain, regrowth and creatures; camps forming, working, building, becoming villages, splitting, starving, losing homes to fire and flood, and saving; the four peoples' lifespans, names, opinions, rulers and layouts; and succession, rulers' titles, and a war fought, saved mid-march and won.
 
 See [CREDITS.md](CREDITS.md) for third-party code and fonts.

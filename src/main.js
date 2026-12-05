@@ -329,8 +329,8 @@ function startGame(world, { slotId = null, slotName = null, camera = null, isNew
 }
 
 /** Chronicle events worth a line in the feed, and those that are bad news. */
-const FEED_KINDS = new Set(['settlement', 'village', 'growth', 'building', 'famine', 'ruin', 'disaster', 'leader', 'kingdom']);
-const BAD_KINDS = new Set(['famine', 'ruin', 'disaster']);
+const FEED_KINDS = new Set(['settlement', 'village', 'growth', 'building', 'famine', 'ruin', 'disaster', 'leader', 'kingdom', 'war']);
+const BAD_KINDS = new Set(['famine', 'ruin', 'disaster', 'war']);
 
 /** Tell the player about new events in the chronicle. */
 function onChronicle() {

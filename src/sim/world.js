@@ -84,6 +84,10 @@ export class World {
     this.wind = { a: 0, s: 0.4 };
     /** Cells growing back: cell index -> flora it is heading for (0..255). */
     this.regrow = new Map();
+    /** Wars between realms, over or still fought (see war.js). */
+    this.wars = [];
+    /** Armies in the field. */
+    this.armies = [];
   }
 
   index(x, z) {
@@ -179,6 +183,8 @@ export class World {
       regrow: [...this.regrow],
       relations: this.relations,
       era: this.era,
+      wars: this.wars,
+      armies: this.armies,
     };
   }
 
@@ -197,6 +203,8 @@ export class World {
     this.regrow = new Map(meta.regrow ?? []);
     this.relations = meta.relations ?? {};
     this.era = meta.era ?? null;
+    this.wars = meta.wars ?? [];
+    this.armies = meta.armies ?? [];
   }
 
   /**

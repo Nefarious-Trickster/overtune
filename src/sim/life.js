@@ -245,7 +245,8 @@ export class LifeSystem {
         c.pause -= move;
         continue;
       }
-      const speed = c.state === 'flee' ? sp.fleeSpeed : c.state === 'chase' ? sp.chaseSpeed : sp.speed;
+      // Soldiers keep up with their army.
+      const speed = c.state === 'flee' ? sp.fleeSpeed : c.state === 'chase' ? sp.chaseSpeed : c.task?.kind === 'war' ? sp.chaseSpeed * (c.route?.length ? 1.5 : 1.1) : sp.speed;
       const dx = c.tx - c.x;
       const dz = c.tz - c.z;
       const d = Math.hypot(dx, dz);
@@ -266,6 +267,11 @@ export class LifeSystem {
       const nz = c.z + (dz / d) * stepLen;
       if (walkable(world, nx, nz)) {
         c.x = nx;
+        c.z = nz;
+      } else if ((c.route || c.task?.kind === 'war') && walkable(world, nx, c.z) && Math.abs(nx - c.x) > 0.001) {
+        // A corner of a path cut too fine: slide along it.
+        c.x = nx;
+      } else if ((c.route || c.task?.kind === 'war') && walkable(world, c.x, nz) && Math.abs(nz - c.z) > 0.001) {
         c.z = nz;
       } else if (c.task) {
         // Someone on an errand waits a moment; their settlement may send them elsewhere.

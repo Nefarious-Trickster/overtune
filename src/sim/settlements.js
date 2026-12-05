@@ -29,6 +29,8 @@ import { RACES, raceOf, placeNameFor, opinion, shiftOpinion, relaxOpinions, roll
 import { DAYS_PER_YEAR, describeDate } from './simulation.js';
 import { spawnCreature, walkable, killWhere, personName, capOf } from './life.js';
 import { naturalFlora } from './terraform.js';
+import { realmName, rulerTitle, chooseHeir, regnalName, crownOf, isWoman, BANNERS, bannerOf } from './realms.js';
+import { WarSystem, atWar, activeWars } from './war.js';
 import { STREET_HALF, levelGround, traceStreet, paveStreet, plotsAlong, wallLine, gatesOn, distToWall, inTerritory, buildable, findRoad, cellsToPoints, routeThrough, nearestOnStreets, slopeAt, clearLine, rebuildWallMask, crossesWall, gateRoute } from './townplan.js';
 
 export const Tier = Object.freeze({ CAMP: 'camp', HAMLET: 'hamlet', VILLAGE: 'village', TOWN: 'town', CITY: 'city', KINGDOM: 'kingdom', RUIN: 'ruin' });
@@ -59,7 +61,7 @@ export const TIERS = {
   },
   kingdom: {
     name: 'Kingdom', era: 'Medieval age', rank: 5, range: 34, radius: [10, 2.4], fieldsPer: 5, split: 2400, stoneCap: 1500, title: 'King',
-    needs: { pop: 170, food: 30, stone: 300, built: ['keep', 'walls', 'temple'], vassals: 2 },
+    needs: { pop: 110, realm: 300, food: 30, stone: 300, built: ['keep', 'walls', 'temple'], vassals: 3 },
   },
 };
 export const TIER_ORDER = ['camp', 'hamlet', 'village', 'town', 'city', 'kingdom'];
@@ -223,15 +225,24 @@ const NAME_A = ['Ash', 'Elm', 'Oak', 'Thorn', 'Wolf', 'Stone', 'Mill', 'Brook', 
 const NAME_B = ['ford', 'ham', 'wick', 'ton', 'by', 'stead', 'mere', 'dale', 'wood', 'field', 'bury', 'holm', 'thorpe', 'worth', 'well', 'combe', 'ley', 'hurst', 'gate', 'burn', 'brook', 'moor'];
 
 /** Distinct colours for territory, by settlement id. */
-export const BANNERS = ['#e0b040', '#d0604a', '#5aa0d8', '#9ad060', '#c070c8', '#e08a3a', '#48c0b0', '#e0e0e0', '#8a7ae0', '#d05a8a'];
+export { BANNERS, bannerOf };
 
-export function bannerOf(s) {
-  return BANNERS[s.id % BANNERS.length];
+/**
+ * A new ruler, with a character of their own. An heir keeps the house's name;
+ * anyone else starts a house of their own.
+ */
+function crown(s, c, rand, house = null) {
+  c.house = house ?? c.house ?? c.name;
+  s.ruler = { id: c.id, name: c.name, since: c.age, traits: rollTraits(s.race ?? 'human', rand), house: c.house, woman: isWoman(c), crowned: null };
 }
 
-/** A new ruler, with a character of their own. */
-function crown(s, c, rand) {
-  s.ruler = { id: c.id, name: c.name, since: c.age, traits: rollTraits(s.race ?? 'human', rand) };
+/** How a ruler is named in the chronicle: "King Aldric II of the Kingdom of Ashford". */
+export function styleOf(s) {
+  const rank = rankOf(s);
+  const title = rulerTitle(s, rank);
+  const name = s.ruler?.regnal ?? s.ruler?.name ?? 'Someone';
+  if (!title) return `${name} of ${s.name}`;
+  return rank >= 5 ? `${title} ${name} of the ${s.realm ?? realmName(s)}` : `${name}, ${title.toLowerCase()} of ${s.name}`;
 }
 
 /** A trait of a settlement's ruler, 0 to 1 (0.5 with no ruler). */
@@ -443,6 +454,7 @@ export function growthNeeds(s) {
   if (n.stone && s.stone < n.stone) missing.push(`${n.stone} stone`);
   for (const t of new Set((n.built ?? []).map((t) => ownType(s, t)))) if (t && !hasBuilt(s, t)) missing.push(BUILDINGS[t].name.toLowerCase());
   if (n.vassals && (s.vassals ?? 0) < n.vassals) missing.push(`${n.vassals} settlements sworn to it`);
+  if (n.realm && (s.realmPop ?? s.pop) < n.realm) missing.push(`${n.realm} people in its realm`);
   return { tier: next, missing };
 }
 
@@ -513,6 +525,7 @@ export function describeTask(c) {
     case 'visit': return t.seat && t.phase === 'work' && t.what !== 'fire' ? `Sitting by the ${t.what}` : VISIT_WORDS[t.what] ?? 'Out and about';
     case 'idle': return t.gx !== undefined && t.phase === 'work' ? 'Talking with neighbours' : 'Resting';
     case 'move': return 'Travelling to a new home';
+    case 'war': return c.act === 'sword' ? 'Fighting' : 'Marching to war';
     default: return 'Resting';
   }
 }
@@ -1296,6 +1309,28 @@ function roadToNeighbour(world, s, sim) {
   }
 }
 
+/** A road between two settlements, from main street to main street. */
+function roadBetween(world, s, o, sim) {
+  const end = (p, q) => {
+    const near = p.streets?.length ? nearestOnStreets(p.streets.filter((st) => st.kind === 'main'), q.x, q.z) : null;
+    if (near) return [near.x, near.z];
+    const d = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+    return [p.x + ((q.x - p.x) / d) * 3.5, p.z + ((q.z - p.z) / d) * 3.5];
+  };
+  (s.linked ??= []).push(o.id);
+  (o.linked ??= []).push(s.id);
+  const [ax, az] = end(s, o);
+  const [bx, bz] = end(o, s);
+  const cells = findRoad(world, ax, az, bx, bz, 120000);
+  if (!cells) return false;
+  const st = { kind: 'track', to: o.id, pts: cellsToPoints(world, cells) };
+  (s.streets ??= []).push(st);
+  paveStreet(world, st, sim, false);
+  world.record('road', `A road was made from ${s.name} to ${o.name}.`);
+  sim?.emit('chronicle');
+  return true;
+}
+
 /** Wood and stone a building needs. Walls cost by their length. */
 function costOf(b) {
   const def = BUILDINGS[b.type];
@@ -1398,6 +1433,8 @@ function settle(world, sim, s, members) {
 
 export class SettlementSystem {
   constructor(rand = Math.random) {
+    /** Wars between realms run as part of the settlements' day. */
+    this.war = new WarSystem(rand);
     this.rand = rand;
   }
 
@@ -1411,7 +1448,7 @@ export class SettlementSystem {
     if (dead.size > 400) for (const [k, d] of dead) if (world.day - d > 5) dead.delete(k);
     for (const c of world.creatures) {
       const t = c.task;
-      if (!t || c.species !== 'human') continue;
+      if (!t || c.species !== 'human' || t.kind === 'war') continue;
       // Time away from home, walking included: what a trip brings back is paid by the day.
       t.days = (t.days ?? 0) + days;
       if (t.kind === 'catch' && t.phase === 'go') {
@@ -1739,27 +1776,110 @@ export class SettlementSystem {
 
   /** Yearly: a city takes the settlements about it under its rule; vassals of the fallen go free. */
   realm(world, sim, s) {
+    // A great place emptied by war, plague or hunger dwindles to a lesser one.
+    if (rankOf(s) >= 3 && s.pop < TIERS[s.tier].needs.pop * 0.35) {
+      const was = TIERS[s.tier].name.toLowerCase();
+      if (s.tier === Tier.KINGDOM) s.realm = undefined;
+      s.tier = TIER_ORDER[TIER_ORDER.indexOf(s.tier) - 1];
+      world.record('growth', `${s.name} dwindled from a ${was} to a ${TIERS[s.tier].name.toLowerCase()}, with only ${s.pop} people left.`);
+      sim?.emit('chronicle');
+    }
+    const rank = rankOf(s);
     for (const o of world.settlements) {
       if (o.liege !== s.id) continue;
-      if (o.tier === Tier.RUIN || rankOf(s) < 4 || rankOf(o) >= rankOf(s)) o.liege = null;
+      if (o.tier === Tier.RUIN || rank < 4 || rankOf(o) >= rank) {
+        o.liege = null;
+        o.colours = undefined;
+      }
     }
-    if (rankOf(s) >= 4 && !s.liege) {
+    if (rank >= 4 && !s.liege) {
+      const reach = RULES.realmReach * (0.8 + trait(s, 'ambition') * 0.4);
       for (const o of world.settlements) {
-        if (o === s || !o.settled || o.liege || rankOf(o) < 1 || rankOf(o) >= 4) continue;
-        // An ambitious ruler reaches further.
-        if (dist2(o, s.x, s.z) > (RULES.realmReach * (0.8 + trait(s, 'ambition') * 0.4)) ** 2) continue;
+        if (o === s || !o.settled || o.liege || o.tier === Tier.RUIN || rankOf(o) < 1 || rankOf(o) >= rank) continue;
+        if (dist2(o, s.x, s.z) > reach ** 2) continue;
+        // Never to an enemy in arms, nor while it fights a war of its own.
+        if (atWar(world, s, o) || activeWars(world).some((w) => w.a === o.id || w.b === o.id)) continue;
         // A place swears only to its own people, or to a people its own call friends.
         if ((o.race ?? 'human') !== (s.race ?? 'human') && opinion(world, o.race, s.race) < 45) continue;
+        // A city bows only to a kingdom far greater than itself, and an ambitious lord seldom.
+        if (rankOf(o) >= 4) {
+          if ((s.realmPop ?? s.pop) < o.pop * 1.6 || this.rand() > 0.35 * (1.2 - trait(o, 'ambition'))) continue;
+          if (world.settlements.some((v) => v.liege === o.id)) continue;
+        }
         // Each place swears to the nearest power.
-        if (world.settlements.some((p) => p !== s && rankOf(p) >= 4 && !p.liege && dist2(p, o.x, o.z) < dist2(s, o.x, o.z))) continue;
+        if (world.settlements.some((p) => p !== s && rankOf(p) >= Math.max(4, rankOf(o) + 1) && !p.liege && p.tier !== Tier.RUIN && dist2(p, o.x, o.z) < dist2(s, o.x, o.z))) continue;
         o.liege = s.id;
-        world.record('kingdom', `${o.name} swore fealty to ${s.name}.`);
+        world.record('kingdom', `${o.name} swore fealty to ${rank >= 5 ? `the ${s.realm ?? realmName(s)}` : s.name}.`);
         sim?.emit('chronicle');
       }
+    }
+    // A great sworn city, under an ambitious lord, may throw off its liege.
+    const liege = s.liege ? settlementById(world, s.liege) : null;
+    if (liege && rank >= 4 && !atWar(world, s, liege) && this.rand() < 0.02 * trait(s, 'ambition') * Math.min(2, s.pop / Math.max(1, liege.pop))) {
+      s.liege = null;
+      s.colours = undefined;
+      world.record('war', `${s.name} threw off its oath to ${rankOf(liege) >= 5 ? `the ${liege.realm ?? realmName(liege)}` : liege.name}.`);
+      const top = crownOf(world, liege, (id) => settlementById(world, id));
+      this.war.declare(world, sim, top, s, 0.5, true, ' to bring the rebels back to heel');
     }
     const vassals = world.settlements.filter((o) => o.liege === s.id);
     s.vassals = vassals.length;
     s.realmPop = s.pop + vassals.reduce((n, o) => n + o.pop, 0);
+    // The realm flies one banner.
+    if (rank >= 4 && !s.liege) {
+      const byId = (id) => settlementById(world, id);
+      const flag = bannerOf({ ...s, colours: undefined });
+      for (const o of world.settlements) if (o.liege && crownOf(world, o, byId) === s) o.colours = flag;
+    }
+    if (!s.liege) s.colours = undefined;
+    // A royal road to each sworn town, one a year.
+    if (rank >= 4) {
+      const unlinked = vassals.find((o) => !(s.linked ?? []).includes(o.id) && rankOf(o) >= 1);
+      if (unlinked) roadBetween(world, s, unlinked, sim);
+    }
+    this.colonize(world, sim, s, vassals);
+  }
+
+  /**
+   * A thriving town sends out settlers to found a new place on good land within its reach;
+   * from a city or a kingdom, the new place is sworn to it from the start.
+   */
+  colonize(world, sim, s, vassals) {
+    const rank = rankOf(s);
+    if (rank < 3 || s.liege || s.famine) return;
+    const rand = this.rand;
+    const daughters = world.settlements.filter((o) => o.mother === s.id && o.tier !== Tier.RUIN).length;
+    if (daughters >= 1 + rank) return;
+    if (s.pop < (rank >= 4 ? 90 : 55) || s.food < s.pop * 150) return;
+    if (rand() > 0.3 * (0.5 + trait(s, 'ambition'))) return;
+    const reach = Math.min(RULES.realmReach * 0.6, 70 + rank * 25);
+    const adults = world.creatures.filter((c) => c.home === s.id && isAdult(c) && c.id !== s.leader && c.task?.kind !== 'war');
+    if (adults.length < 30) return;
+    for (let k = 0; k < 6; k++) {
+      const a = rand() * Math.PI * 2;
+      const d = 55 + rand() * (reach - 55);
+      const site = findHome(world, s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, 18, rand, RULES.spacing, s.race);
+      if (!site || Math.hypot(site.x - s.x, site.z - s.z) > reach + 20) continue;
+      const n = 8 + Math.floor(rand() * 6);
+      const band = adults.sort(() => rand() - 0.5).slice(0, n);
+      const kids = world.creatures.filter((c) => c.home === s.id && !isAdult(c)).sort(() => rand() - 0.5).slice(0, Math.floor(n * 0.6));
+      band.push(...kids);
+      const food = Math.min(s.food * 0.15, band.length * 140);
+      const wood = Math.min(s.wood * 0.25, 60);
+      s.food -= food;
+      s.wood -= wood;
+      const child = foundSettlement(world, sim, site.x, site.z, band, rand, { from: s.name, food, wood });
+      child.mother = s.id;
+      child.stone = Math.min(s.stone * 0.15, 40);
+      s.stone -= child.stone;
+      if (rank >= 4) child.liege = s.id;
+      for (const c of band) this.send(world, c, 'move', site.x + (rand() - 0.5) * 2, site.z + (rand() - 0.5) * 2);
+      s.pop -= band.length;
+      child.pop = band.length;
+      world.record('settlement', `${styleOf(s)} sent ${band.length} settlers out from ${s.name} to found ${child.name}.`);
+      sim?.emit('chronicle');
+      return;
+    }
   }
 
   /** Monthly: a vassal sends part of what it can spare to its liege. */
@@ -2035,15 +2155,27 @@ export class SettlementSystem {
         if (sick.length) killWhere(world, sim, (c) => sick.includes(c), 'sickness');
       }
 
-      // Old leaders die; someone takes their place.
+      // Old leaders die; their heir, or the eldest, takes their place.
       const leader = people.find((c) => c.id === s.leader);
       if (!leader && adults.length) {
-        const next = adults.reduce((a, c) => (c.age > a.age ? c : a), adults[0]);
+        const old = s.ruler;
+        const oldStyle = old ? styleOf(s) : null;
+        const [next, sameHouse] = chooseHeir(s, adults);
         s.leader = next.id;
-        crown(s, next, rand);
-        if (rankOf(s) >= 2) {
+        crown(s, next, rand, sameHouse ? old.house : null);
+        const rank = rankOf(s);
+        if (rank >= 5) {
+          s.ruler.regnal = regnalName(s, next.name);
           const how = describeTraits(s.ruler.traits);
-          world.record('leader', `${next.name} became ${stage.title.toLowerCase()} of ${s.name}${how ? `: ${how}` : ''}.`);
+          const kin = next.parent === old?.id ? (isWoman(next) ? 'daughter' : 'son') : 'kin';
+          world.record('kingdom', sameHouse
+            ? `${oldStyle} died. The crown passed to ${old.woman ? 'her' : 'his'} ${kin}, ${styleOf(s)}${how ? `: ${how}` : ''}.`
+            : `${oldStyle ?? 'The old ruler'} died${old?.house ? `, the last of the House of ${old.house}` : ''}. ${styleOf(s)} took the crown, the first of the House of ${s.ruler.house}${how ? `: ${how}` : ''}.`);
+          sim?.emit('chronicle');
+        } else if (rank >= 2) {
+          const how = describeTraits(s.ruler.traits);
+          const title = (rulerTitle(s, rank) ?? stage.title).toLowerCase();
+          world.record('leader', `${next.name} became ${title} of ${s.name}${how ? `: ${how}` : ''}.`);
           sim?.emit('chronicle');
         }
       }
@@ -2062,13 +2194,21 @@ export class SettlementSystem {
       // Children, when there is food and room.
       const tavern = s.buildings.some((b) => b.type === 'tavern' && b.built >= 1 && isTended(world, b));
       // Town families are smaller than country ones.
-      const births = (RULES.birth * room * raceOf(s).birth * (count('well') || count('fountain') ? 1.15 : 1) * (tavern ? 1.15 : 1)) / (1 + s.pop / 500);
+      // As the land fills, the big places stop growing first; villages still have children.
+      const crowd = rankOf(s) >= 3 ? room : Math.sqrt(room);
+      const births = (RULES.birth * crowd * raceOf(s).birth * (count('well') || count('fountain') ? 1.15 : 1) * (tavern ? 1.15 : 1)) / (1 + s.pop / 500);
       if (foodDays > RULES.birthFood * (1 + Math.max(0, rankOf(s)) * 0.45) && s.pop < homes && kids < adults.length * 1.2 && rand() < adults.length * births) {
         const mother = adults[Math.floor(rand() * adults.length)];
         const child = spawnCreature(world, 'human', mother.x + (rand() - 0.5) * 0.4, mother.z + (rand() - 0.5) * 0.4, rand, { race: s.race ?? 'human' });
         if (child) {
           child.age = 0;
           child.home = s.id;
+          // Families: a child of the ruler's house, now and then, or of its mother's.
+          const ruler = s.ruler && people.find((c) => c.id === s.ruler.id);
+          const royal = ruler && isAdult(ruler) && ruler.age < elderAge(ruler) && rand() < 0.22;
+          child.parent = royal ? ruler.id : mother.id;
+          const house = royal ? ruler.house : mother.house;
+          if (house) child.house = house;
           sim?.emit('birth', { creature: child });
           s.pop++;
         }
@@ -2106,6 +2246,7 @@ export class SettlementSystem {
         if (!c.task && c.pause <= 0) this.assign(world, s, c, rand);
       }
     }
+    this.war.tick(world, sim, this);
   }
 
   /** A settlement rises a stage. */
@@ -2118,9 +2259,20 @@ export class SettlementSystem {
       village: `The hamlet of ${s.name} grew into a village.`,
       town: `${s.name} grew from a village into a market town.`,
       city: `${s.name} became a city, the greatest place in the land.`,
-      kingdom: `${s.name} became the seat of a kingdom, ruling ${s.vassals ?? 0} settlements about it.`,
+      kingdom: `${s.name} became the seat of the ${realmName(s)}, ruling ${s.vassals ?? 0} settlements about it.`,
     }[tier] ?? `The ${was} at ${s.name} grew into a ${now.name.toLowerCase()}.`;
     world.record(tier === 'kingdom' ? 'kingdom' : 'growth', line);
+    if (tier === 'kingdom') {
+      s.realm = realmName(s);
+      s.proclaimed = world.day;
+      if (s.ruler) {
+        const ruler = world.creatures.find((c) => c.id === s.ruler.id);
+        if (ruler) ruler.house ??= ruler.name;
+        s.ruler.house ??= ruler?.house ?? s.ruler.name;
+        s.ruler.regnal = regnalName(s, s.ruler.name);
+        world.record('kingdom', `${s.ruler.name} of the House of ${s.ruler.house} was crowned: ${styleOf(s)}.`);
+      }
+    }
     // The world's age is the age of its most advanced people.
     const ERAS = ['Tribal age', 'Early kingdom age', 'Medieval age'];
     if (ERAS.indexOf(now.era) > ERAS.indexOf(world.era ?? ERAS[0])) {
@@ -2451,7 +2603,7 @@ export class SettlementSystem {
     const site = findHome(world, s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, 14, rand, RULES.spacing, s.race);
     if (!site) return;
     const n = Math.min(adults.length - (hungry ? 3 : 4), 4 + Math.floor(rand() * 4));
-    const band = adults.filter((c) => c.id !== s.leader).sort(() => rand() - 0.5).slice(0, n);
+    const band = adults.filter((c) => c.id !== s.leader && c.task?.kind !== 'war').sort(() => rand() - 0.5).slice(0, n);
     // Families go together: children in the same share as at home.
     const kids = world.creatures.filter((c) => c.home === s.id && !isAdult(c));
     const share = Math.round((kids.length / Math.max(1, adults.length)) * band.length);

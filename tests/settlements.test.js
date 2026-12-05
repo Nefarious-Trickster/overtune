@@ -131,7 +131,8 @@ test('each stage asks for people, stores and buildings before the next', () => {
   s.food = 9000;
   s.stone = 400;
   s.vassals = 1;
-  assert.deepEqual(growthNeeds(s).missing, ['keep', 'stone walls', 'great temple', '2 settlements sworn to it']);
+  s.realmPop = 260;
+  assert.deepEqual(growthNeeds(s).missing, ['keep', 'stone walls', 'great temple', '3 settlements sworn to it', '300 people in its realm']);
   s.tier = Tier.KINGDOM;
   assert.equal(growthNeeds(s), null);
   assert.deepEqual(TIER_ORDER.map((t) => TIERS[t].era), ['Tribal age', 'Tribal age', 'Early kingdom age', 'Early kingdom age', 'Medieval age', 'Medieval age']);

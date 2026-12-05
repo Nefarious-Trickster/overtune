@@ -7,7 +7,9 @@ import { SPEEDS, describeDate } from '../sim/simulation.js';
 import { BIOMES, METRES_PER_UNIT, tempToCelsius } from '../sim/biomes.js';
 import { Surface } from '../sim/world.js';
 import { SPECIES, populationCounts } from '../sim/life.js';
-import { BUILDINGS, TIERS, Tier, buildingAt, settlementAt, settlementById, describeTask, housing, growthNeeds, isTended } from '../sim/settlements.js';
+import { BUILDINGS, TIERS, Tier, buildingAt, settlementAt, settlementById, describeTask, housing, growthNeeds, isTended, rankOf } from '../sim/settlements.js';
+import { realmName, rulerTitle, crownOf } from '../sim/realms.js';
+import { warsOf } from '../sim/war.js';
 import { DAYS_PER_YEAR } from '../sim/simulation.js';
 import { RACES, raceOf, opinion, moodOf, describeTraits } from '../sim/races.js';
 
@@ -180,9 +182,23 @@ export class Hud {
       const chief = w.creatures.find((c) => c.id === s.leader);
       const race = raceOf(s);
       rows.push(['People', `${s.pop} ${s.pop === 1 ? race.name.toLowerCase() : race.plural.toLowerCase()}, ${housing(s)} homes`]);
+      const rank = rankOf(s);
+      if (rank >= 5) rows.push(['Realm', s.realm ?? realmName(s)]);
       if (chief) {
-        const traits = s.ruler?.id === chief.id ? describeTraits(s.ruler.traits) : '';
-        rows.push([stage.title, `${chief.name}${traits ? `, ${traits}` : ''}`]);
+        const ruling = s.ruler?.id === chief.id;
+        const traits = ruling ? describeTraits(s.ruler.traits) : '';
+        const title = (ruling && rulerTitle(s, rank)) || stage.title;
+        const name = ruling ? s.ruler.regnal ?? chief.name : chief.name;
+        rows.push([title, `${name}${ruling && s.ruler.house && rank >= 3 ? ` of the House of ${s.ruler.house}` : ''}${traits ? `, ${traits}` : ''}`]);
+      }
+      const byId = (id) => settlementById(w, id);
+      const wars = warsOf(w, s, byId);
+      if (wars.length) {
+        const top = crownOf(w, s, byId);
+        rows.push(['At war with', wars.map((x) => {
+          const foe = byId(x.a === top.id ? x.b : x.a);
+          return foe ? (rankOf(foe) >= 5 ? `the ${foe.realm ?? realmName(foe)}` : foe.name) : 'a fallen foe';
+        }).join(', ')]);
       }
       // How this people feels about the others it shares the world with.
       const others = new Set(w.settlements.filter((o) => o.settled && o.tier !== Tier.RUIN).map((o) => o.race ?? 'human'));
@@ -196,7 +212,7 @@ export class Hud {
       if (s.faith) rows.push(['Faith', s.faith >= 6 ? 'Devout' : s.faith >= 3 ? 'Strong' : 'Some']);
       if (s.traded) rows.push(['Trade', `${s.traded} goods last month`]);
       const liege = s.liege ? settlementById(w, s.liege) : null;
-      if (liege) rows.push(['Sworn to', `${liege.name}${s.paid ? `, paying ${s.paid} a month` : ''}`]);
+      if (liege) rows.push(['Sworn to', `${rankOf(liege) >= 5 ? `the ${liege.realm ?? realmName(liege)}` : liege.name}${s.paid ? `, paying ${s.paid} a month` : ''}`]);
       if (s.vassals) rows.push(['Rules', `${s.vassals} settlements, ${s.realmPop ?? s.pop} people in all`]);
       if (b.type === 'castle') rows.push(['Castle', `${['', 'A small', 'A strong', 'A great', 'A mighty', 'A royal'][b.level ?? 1]} castle${b.upgrade ? `, being enlarged (${Math.round(b.upgrade.built * 100)}%)` : ''}`]);
       if (s.wants && BUILDINGS[s.wants]) rows.push(['Saving for', BUILDINGS[s.wants].name.toLowerCase()]);
