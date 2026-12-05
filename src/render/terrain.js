@@ -232,10 +232,14 @@ export class Terrain {
             if (this.tiles.has(tkey) && td > viewDistance * 1.15) this.unloadTile(tkey);
             continue;
           }
+          const t = this.tiles.get(tkey);
+          if (t) t.retiring = false;
           want.push({ tile: true, key: tkey, tx, tz, d: td });
           continue;
         }
-        if (this.tiles.has(tkey)) this.unloadTile(tkey);
+        // Close: its chunks take over, and the coarse block goes once they are all up.
+        const tile = this.tiles.get(tkey);
+        if (tile) tile.retiring = true;
         for (let cz = tz * TILE; cz < Math.min(this.rows, tz * TILE + TILE); cz++) {
           for (let cx = tx * TILE; cx < Math.min(this.cols, tx * TILE + TILE); cx++) {
             const d = this.chunkDistance(cx, cz, camPos);
@@ -283,8 +287,23 @@ export class Terrain {
         builds++;
       }
     }
-    // A block's chunks go only once its coarse mesh is up, so no holes show.
-    for (const [tkey, t] of this.tiles) {
+    // A block's chunks go only once its coarse mesh is up, and a block only
+    // once all its chunks are up, so no holes show.
+    for (const [tkey, t] of [...this.tiles]) {
+      if (t.retiring) {
+        let ready = true;
+        for (let cz = t.tz * TILE; cz < Math.min(this.rows, t.tz * TILE + TILE) && ready; cz++) {
+          for (let cx = t.tx * TILE; cx < Math.min(this.cols, t.tx * TILE + TILE); cx++) {
+            const c = this.chunks.get(cz * this.cols + cx);
+            if (!c?.mesh && this.chunkDistance(cx, cz, camPos) <= viewDistance) {
+              ready = false;
+              break;
+            }
+          }
+        }
+        if (ready) this.unloadTile(tkey);
+        continue;
+      }
       if (!t.mesh) continue;
       for (let cz = t.tz * TILE; cz < Math.min(this.rows, t.tz * TILE + TILE); cz++) {
         for (let cx = t.tx * TILE; cx < Math.min(this.cols, t.tx * TILE + TILE); cx++) {
