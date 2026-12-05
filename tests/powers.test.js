@@ -194,7 +194,8 @@ test('rain puts out fires and makes the ground wetter', () => {
   assert.equal(w.fires.has(c.i), false);
   assert.ok(w.moisture[c.i] > before);
   for (let d = 0; d < 10; d++) sim.tick();
-  assert.equal(w.storms.length, 0, 'the storm passes');
+  // (Weather of its own may have blown in meanwhile.)
+  assert.equal(w.storms.filter((s) => !s.natural).length, 0, 'the storm passes');
 });
 
 test('creatures can only be placed on land, and lightning kills them', () => {

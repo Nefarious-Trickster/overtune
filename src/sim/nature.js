@@ -405,7 +405,7 @@ export class WeatherSystem {
           }
           if (wet < 0.05) continue;
           const i = z * W + x;
-          if (wet > 0.2 && world.fires.delete(i)) changed = true;
+          if ((wet > 0.2 || d < 0.6) && world.fires.delete(i)) changed = true;
           if (world.height[i] <= 0) continue;
           // Weather that comes on its own passes; the rain a god calls down changes the land.
           if (!s.natural) {

@@ -336,3 +336,66 @@ test('a city takes vassals, becomes a kingdom, and its castle grows with the rea
   assert.equal(castle.r, castleRadius(2));
   assert.ok(castleRadius(5) > castleRadius(1) * 1.8);
 });
+
+test('a finished wall stops walkers, who go round by a gate; buildings stay off it', async () => {
+  const { wallLine, gatesOn, rebuildWallMask, crossesWall, gateRoute } = await import('../src/sim/townplan.js');
+  const { walkable } = await import('../src/sim/life.js');
+  const w = island({ radius: 80 });
+  const c = w.width / 2;
+  const s = { id: 1, x: c, z: c, tier: 'town', pop: 60, buildings: [], settled: true };
+  for (let k = 0; k < 20; k++) s.buildings.push({ type: 'cottage', x: c + Math.cos(k) * (4 + k * 0.4), z: c + Math.sin(k) * (4 + k * 0.4), r: 1.1 });
+  // A street out of town to the east.
+  s.streets = [{ kind: 'main', pts: [[c, c], [c + 40, c]] }];
+  const solids = s.buildings.map((b) => ({ x: b.x, z: b.z, r: b.r }));
+  const line = wallLine(w, s, { margin: 2, solids });
+  for (const b of solids) {
+    for (let k = 0; k < line.pts.length; k++) {
+      if (line.skip[k]) continue;
+      const [ax, az] = line.pts[k];
+      const [bx, bz] = line.pts[(k + 1) % line.pts.length];
+      for (let t = 0; t <= 1; t += 0.05) assert.ok(Math.hypot(ax + (bx - ax) * t - b.x, az + (bz - az) * t - b.z) > b.r, 'the wall runs through a building');
+    }
+  }
+  s.buildings.push({ type: 'walls', x: c, z: c, built: 1, line: line.pts, skip: line.skip, gates: gatesOn(line, s.streets) });
+  w.settlements.push(s);
+  rebuildWallMask(w);
+  assert.ok(w.wallCells.length > 20);
+  // Straight out to the north runs into the wall; the way round goes through the east gate.
+  assert.ok(crossesWall(w, c, c, c, c - 30));
+  assert.ok(!crossesWall(w, c, c, c + 30, c), 'the street passes through a gate');
+  const via = gateRoute(w, c, c, c, c - 30);
+  assert.ok(via && via.length >= 3);
+  const i = w.wallCells[0];
+  assert.equal(walkable(w, i % w.width, Math.floor(i / w.width)), false);
+});
+
+test('a sheep pen is stocked, its flock breeds no further than the pen holds, and goes wild without it', () => {
+  const w = island({ radius: 60 });
+  const { sim, people, rand } = setup(w, 5);
+  const c = w.width / 2;
+  addPeople(w, 12, c, c, rand);
+  run(sim, 3);
+  const s = w.settlements[0];
+  s.food = 5000;
+  const pen = { type: 'pen', x: c - 10, z: c + 6, rot: 0, built: 1, id: w.nextId++ };
+  s.buildings.push(pen);
+  for (let d = 0; d < DAYS_PER_YEAR * 3; d++) run(sim, 1);
+  const flock = w.creatures.filter((o) => o.pen === pen.id);
+  assert.ok(flock.length >= 2, `flock ${flock.length}`);
+  assert.ok(flock.length <= 8);
+  // Kept sheep stay near the pen, or with their shepherd.
+  for (const o of flock) assert.ok(o.lead !== undefined || Math.hypot(o.x - pen.x, o.z - pen.z) < 4, 'a sheep strayed');
+  people.removeBuilding(w, sim, s, pen);
+  assert.equal(w.creatures.filter((o) => o.pen === pen.id).length, 0);
+});
+
+test('wild herds breed only as far as the land feeds them', async () => {
+  const { capOf, SPECIES } = await import('../src/sim/life.js');
+  const w = island({ radius: 60 });
+  const { sim, rand } = setup(w, 9);
+  const c = w.width / 2;
+  for (let k = 0; k < 30; k++) spawnCreature(w, 'sheep', c + rand() * 20 - 10, c + rand() * 20 - 10, rand);
+  for (let y = 0; y < 8; y++) run(sim, DAYS_PER_YEAR);
+  const n = w.creatures.filter((o) => o.species === 'sheep').length;
+  assert.ok(n <= capOf(w, SPECIES.sheep) + 5, `${n} sheep`);
+});

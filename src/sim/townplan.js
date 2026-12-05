@@ -739,6 +739,20 @@ export function gateRoute(world, x0, z0, x1, z1) {
     for (const b of st.buildings) {
       if (!b.line || b.built < 1 || !b.gates?.length) continue;
       const N = b.line.length;
+      // A ring of points just outside the wall, and one just inside, to walk round by.
+      const ring = (off) =>
+        b.line.map(([x, z]) => {
+          const d = dist(x, z, b.x, b.z) || 1;
+          return [x + ((x - b.x) / d) * off, z + ((z - b.z) / d) * off];
+        });
+      const outer = ring(2.2);
+      const inner = ring(-2.2);
+      const inside = (x, z) => {
+        // Inside the wall: nearer the centre than the wall at that angle.
+        const a = Math.atan2(z - b.z, x - b.x);
+        const k = Math.round((((a / (Math.PI * 2)) * N) % N + N) % N) % N;
+        return dist(x, z, b.x, b.z) < dist(b.line[k][0], b.line[k][1], b.x, b.z);
+      };
       for (const g of b.gates) {
         const [ax, az] = b.line[g.k];
         const [bx, bz] = b.line[(g.k + 1) % N];
@@ -749,11 +763,46 @@ export function gateRoute(world, x0, z0, x1, z1) {
         const p = [g.x + nx * 1.6, g.z + nz * 1.6];
         const q = [g.x - nx * 1.6, g.z - nz * 1.6];
         const [a, c] = dist(p[0], p[1], x0, z0) < dist(q[0], q[1], x0, z0) ? [p, q] : [q, p];
-        const d = dist(x0, z0, a[0], a[1]) + dist(c[0], c[1], x1, z1);
-        if (d >= bd) continue;
-        if (crossesWall(world, x0, z0, a[0], a[1]) || crossesWall(world, c[0], c[1], x1, z1)) continue;
-        bd = d;
-        best = [a, [g.x, g.z], c, [x1, z1]];
+        const startIn = inside(x0, z0);
+        // From each side of the gate, follow the wall round until the way is clear.
+        const walk = (from, to, pts, k0) => {
+          if (!crossesWall(world, from[0], from[1], to[0], to[1])) return [];
+          let bestWay = null;
+          for (const dir of [1, -1]) {
+            const way = [];
+            let k = dir > 0 ? (k0 + 1) % N : k0;
+            for (let n = 0; n < N; n++) {
+              const pt = pts[k];
+              const prev = way.length ? way[way.length - 1] : from;
+              if (crossesWall(world, prev[0], prev[1], pt[0], pt[1])) break;
+              way.push(pt);
+              if (!crossesWall(world, pt[0], pt[1], to[0], to[1])) {
+                if (!bestWay || way.length < bestWay.length) bestWay = way.slice();
+                break;
+              }
+              k = (k + dir + N) % N;
+            }
+          }
+          return bestWay;
+        };
+        const nearSide = startIn ? inner : outer;
+        const farSide = startIn ? outer : inner;
+        const before = walk([x0, z0], a, nearSide, g.k);
+        const after = walk(c, [x1, z1], farSide, g.k);
+        if (!before || !after) continue;
+        const route = [...before, a, [g.x, g.z], c, ...after, [x1, z1]];
+        let d = 0;
+        let px = x0;
+        let pz = z0;
+        for (const [x, z] of route) {
+          d += dist(px, pz, x, z);
+          px = x;
+          pz = z;
+        }
+        if (d < bd) {
+          bd = d;
+          best = route;
+        }
       }
     }
   }

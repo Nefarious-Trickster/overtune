@@ -134,3 +134,21 @@ test('dates', () => {
   assert.equal(describeDate(DAYS_PER_YEAR / 2).season, 'Autumn');
   assert.equal(describeDate(DAYS_PER_YEAR * 3).year, 4);
 });
+
+test('mountains keep to their ranges: with the slider at nothing there are none', () => {
+  const flat = generateWorld({ seed: 'test-seed', size: 'small', mode: 'custom', mountains: 0 });
+  const high = generateWorld({ seed: 'test-seed', size: 'small', mode: 'custom', mountains: 1 });
+  const share = (w) => {
+    let land = 0;
+    let steep = 0;
+    for (let i = 0; i < w.height.length - 1; i++) {
+      if (w.height[i] <= 0) continue;
+      land++;
+      if (Math.abs(w.height[i + 1] - w.height[i]) > 1.2) steep++;
+    }
+    return steep / land;
+  };
+  assert.ok(share(flat) < 0.03, `steep ${share(flat)}`);
+  assert.ok(share(high) > share(flat) * 2);
+  assert.equal(worldStats(flat).biomes.mountain, 0);
+});
