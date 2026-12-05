@@ -1,4 +1,4 @@
-// Usage: THREE_DIR=<three package> SRC=<folder of source models> node tools/bake-creatures/bake.cjs [names...]
+// Usage: THREE_DIR=<three package> MO_DIR=<meshoptimizer package> SRC=<folder of source models> node tools/bake-creatures/bake.cjs [names...]
 // Bakes the models listed in specs.json into assets/creatures.json.
 const http = require('http');
 const fs = require('fs');
@@ -9,6 +9,7 @@ const here = __dirname;
 const out = path.join(here, '../../assets/creatures.json');
 const THREE_DIR = process.env.THREE_DIR;
 const SRC = process.env.SRC;
+const MO_DIR = process.env.MO_DIR;
 const specs = JSON.parse(fs.readFileSync(path.join(here, 'specs.json'), 'utf8'));
 const types = { '.js': 'text/javascript', '.html': 'text/html', '.png': 'image/png' };
 
@@ -17,6 +18,7 @@ const server = http.createServer((req, res) => {
   let file = null;
   if (url.startsWith('/three/')) file = path.join(THREE_DIR, url.slice(7));
   else if (url.startsWith('/src/')) file = path.join(SRC, url.slice(5));
+  else if (url.startsWith('/mo/')) file = path.join(MO_DIR, url.slice(4));
   else if (url.startsWith('/tool/')) file = path.join(here, url.slice(6));
   if (!file || !fs.existsSync(file)) {
     res.writeHead(404);
@@ -41,6 +43,7 @@ const server = http.createServer((req, res) => {
     const src = (f) => '/src/' + f;
     s.file = src(s.file);
     s.animFiles = (s.animFiles ?? []).map(src);
+    for (const p of (s.parts ??= [])) p.file = src(p.file);
     for (const k of Object.keys(s.textures ?? {})) s.textures[k] = src(s.textures[k]);
     Object.assign(s.roles ??= {}, specs.roleSets?.[s.roleSet] ?? {}, spec.roles ?? {});
     s.clips = { ...(specs.clipSets?.[s.clipSet] ?? {}), ...(spec.clips ?? {}) };

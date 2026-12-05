@@ -195,7 +195,7 @@ const STRIDE = { human: 0.42, sheep: 0.38, deer: 0.5, wolf: 0.6 };
 const RUN_STRIDE = { deer: 1.7 };
 const FADE = 0.22;
 
-const HUMANS = ['worker_m', 'worker_f', 'viking_m', 'viking_f', 'peasant_m', 'peasant_f'];
+const HUMANS = ['folk_m1', 'folk_f1', 'folk_m2', 'folk_f2'];
 
 function modelNameFor(c) {
   if (c.species === 'human') return HUMANS[c.seed % HUMANS.length];

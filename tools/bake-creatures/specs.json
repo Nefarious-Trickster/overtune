@@ -46,149 +46,40 @@
     16,
     false
    ]
+  },
+  "ual": {
+   "idle": [
+    "Idle_Loop",
+    12
+   ],
+   "walk": [
+    "Walk_Loop",
+    24
+   ],
+   "carry": [
+    "Walk_Loop",
+    24
+   ],
+   "work": [
+    "Fixing_Kneeling",
+    16
+   ],
+   "cheer": [
+    "Dance_Loop",
+    16
+   ],
+   "fight": [
+    "Punch_Cross",
+    24
+   ],
+   "fall": [
+    "Death01",
+    16,
+    false
+   ]
   }
  },
  "models": [
-  {
-   "name": "worker_m",
-   "species": "human",
-   "file": "Worker_Male.fbx",
-   "height": 0.62,
-   "roleSet": "human",
-   "clipSet": "human",
-   "roles": {
-    "Shirt": [
-     "clothA",
-     "#ffffff"
-    ],
-    "Vest": [
-     "clothB",
-     "#ffffff"
-    ],
-    "Pants": [
-     "fixed",
-     "#4b3d30"
-    ],
-    "Hat": [
-     "fixed",
-     "#b39a5e"
-    ]
-   }
-  },
-  {
-   "name": "worker_f",
-   "species": "human",
-   "file": "Worker_Female.fbx",
-   "height": 0.6,
-   "roleSet": "human",
-   "clipSet": "human",
-   "roles": {
-    "Shirt": [
-     "clothA",
-     "#ffffff"
-    ],
-    "Vest": [
-     "clothB",
-     "#ffffff"
-    ],
-    "Pants": [
-     "fixed",
-     "#4b3d30"
-    ],
-    "Hat": [
-     "fixed",
-     "#b39a5e"
-    ]
-   }
-  },
-  {
-   "name": "viking_m",
-   "species": "human",
-   "file": "Viking_Male.fbx",
-   "height": 0.66,
-   "roleSet": "human",
-   "clipSet": "human",
-   "roles": {
-    "Main": [
-     "clothA",
-     "#ffffff"
-    ],
-    "Light": [
-     "fixed",
-     "#9c8064"
-    ],
-    "Pants": [
-     "clothB",
-     "#ffffff"
-    ]
-   }
-  },
-  {
-   "name": "viking_f",
-   "species": "human",
-   "file": "Viking_Female.fbx",
-   "height": 0.62,
-   "roleSet": "human",
-   "clipSet": "human",
-   "roles": {
-    "Main": [
-     "clothA",
-     "#ffffff"
-    ],
-    "Light": [
-     "fixed",
-     "#9c8064"
-    ],
-    "Pants": [
-     "clothB",
-     "#ffffff"
-    ]
-   }
-  },
-  {
-   "name": "peasant_m",
-   "species": "human",
-   "file": "Casual_Male.fbx",
-   "height": 0.62,
-   "roleSet": "human",
-   "clipSet": "human",
-   "roles": {
-    "Shirt": [
-     "clothA",
-     "#ffffff"
-    ],
-    "Pants": [
-     "clothB",
-     "#ffffff"
-    ],
-    "Belt": [
-     "fixed",
-     "#4a3422"
-    ]
-   }
-  },
-  {
-   "name": "peasant_f",
-   "species": "human",
-   "file": "Casual_Female.fbx",
-   "height": 0.6,
-   "roleSet": "human",
-   "clipSet": "human",
-   "roles": {
-    "Shirt": [
-     "clothA",
-     "#ffffff"
-    ],
-    "Pants": [
-     "clothB",
-     "#ffffff"
-    ],
-    "Belt": [
-     "fixed",
-     "#4a3422"
-    ]
-   }
-  },
   {
    "name": "sheep",
    "species": "sheep",
@@ -386,6 +277,329 @@
      "Walking",
      24
     ]
+   }
+  },
+  {
+   "name": "folk_m1",
+   "species": "human",
+   "file": "outfits/Male_Peasant.gltf",
+   "animFiles": [
+    "anims/UAL1_Standard.glb"
+   ],
+   "parts": [
+    {
+     "file": "base/Superhero_Male_FullBody.gltf",
+     "bones": [
+      "Head",
+      "neck_01"
+     ]
+    },
+    {
+     "file": "hair/Hair_SimpleParted.gltf"
+    }
+   ],
+   "height": 0.62,
+   "clipSet": "ual",
+   "foldBones": "^(index|middle|pinky|ring|thumb)_|_leaf_|^ball_",
+   "simplify": 0.24,
+   "simplifyError": 0.03,
+   "roles": {
+    "MI_Peasant": [
+     "clothA",
+     "tex",
+     {
+      "hue": 0.2
+     }
+    ],
+    "MI_Regular_Male": [
+     "skin",
+     "tex"
+    ],
+    "MI_Superhero_Male": [
+     "skin",
+     "tex",
+     {
+      "white": 0.85
+     }
+    ],
+    "MI_Hair_1": [
+     "hair",
+     "tex",
+     {
+      "white": 0.9
+     }
+    ],
+    "MI_Hair_2": [
+     "hair",
+     "tex",
+     {
+      "white": 0.9
+     }
+    ],
+    "MI_Eyes": [
+     "fixed",
+     "tex"
+    ]
+   },
+   "meshRoles": {
+    "Legs": {
+     "MI_Peasant": [
+      "clothB",
+      "tex",
+      {
+       "hue": 0.2
+      }
+     ]
+    },
+    "Feet": {
+     "MI_Peasant": [
+      "fixed",
+      "tex"
+     ]
+    }
+   }
+  },
+  {
+   "name": "folk_m2",
+   "species": "human",
+   "file": "outfits/Male_Peasant.gltf",
+   "animFiles": [
+    "anims/UAL1_Standard.glb"
+   ],
+   "parts": [
+    {
+     "file": "base/Superhero_Male_FullBody.gltf",
+     "bones": [
+      "Head",
+      "neck_01"
+     ]
+    },
+    {
+     "file": "hair/Hair_Buzzed.gltf"
+    },
+    {
+     "file": "hair/Hair_Beard.gltf"
+    }
+   ],
+   "height": 0.62,
+   "clipSet": "ual",
+   "foldBones": "^(index|middle|pinky|ring|thumb)_|_leaf_|^ball_",
+   "simplify": 0.24,
+   "simplifyError": 0.03,
+   "roles": {
+    "MI_Peasant": [
+     "clothA",
+     "tex",
+     {
+      "hue": 0.2
+     }
+    ],
+    "MI_Regular_Male": [
+     "skin",
+     "tex"
+    ],
+    "MI_Superhero_Male": [
+     "skin",
+     "tex",
+     {
+      "white": 0.85
+     }
+    ],
+    "MI_Hair_1": [
+     "hair",
+     "tex",
+     {
+      "white": 0.9
+     }
+    ],
+    "MI_Hair_2": [
+     "hair",
+     "tex",
+     {
+      "white": 0.9
+     }
+    ],
+    "MI_Eyes": [
+     "fixed",
+     "tex"
+    ]
+   },
+   "meshRoles": {
+    "Legs": {
+     "MI_Peasant": [
+      "clothB",
+      "tex",
+      {
+       "hue": 0.2
+      }
+     ]
+    },
+    "Feet": {
+     "MI_Peasant": [
+      "fixed",
+      "tex"
+     ]
+    }
+   }
+  },
+  {
+   "name": "folk_f1",
+   "species": "human",
+   "file": "outfits/Female_Peasant.gltf",
+   "animFiles": [
+    "anims/UAL1_Standard.glb"
+   ],
+   "parts": [
+    {
+     "file": "base/Superhero_Female_FullBody.gltf",
+     "bones": [
+      "Head",
+      "neck_01"
+     ]
+    },
+    {
+     "file": "hair/Hair_Long.gltf"
+    }
+   ],
+   "height": 0.6,
+   "clipSet": "ual",
+   "foldBones": "^(index|middle|pinky|ring|thumb)_|_leaf_|^ball_",
+   "simplify": 0.24,
+   "simplifyError": 0.03,
+   "roles": {
+    "MI_Peasant": [
+     "clothA",
+     "tex",
+     {
+      "hue": 0.2
+     }
+    ],
+    "MI_Regular_Female": [
+     "skin",
+     "tex"
+    ],
+    "MI_Superhero_Female": [
+     "skin",
+     "tex",
+     {
+      "white": 0.85
+     }
+    ],
+    "MI_Hair_1": [
+     "hair",
+     "tex",
+     {
+      "white": 0.9
+     }
+    ],
+    "MI_Hair_2": [
+     "hair",
+     "tex",
+     {
+      "white": 0.9
+     }
+    ],
+    "MI_Eyes": [
+     "fixed",
+     "tex"
+    ]
+   },
+   "meshRoles": {
+    "Legs": {
+     "MI_Peasant": [
+      "clothB",
+      "tex",
+      {
+       "hue": 0.2
+      }
+     ]
+    },
+    "Feet": {
+     "MI_Peasant": [
+      "fixed",
+      "tex"
+     ]
+    }
+   }
+  },
+  {
+   "name": "folk_f2",
+   "species": "human",
+   "file": "outfits/Female_Peasant.gltf",
+   "animFiles": [
+    "anims/UAL1_Standard.glb"
+   ],
+   "parts": [
+    {
+     "file": "base/Superhero_Female_FullBody.gltf",
+     "bones": [
+      "Head",
+      "neck_01"
+     ]
+    },
+    {
+     "file": "hair/Hair_Buns.gltf"
+    }
+   ],
+   "height": 0.6,
+   "clipSet": "ual",
+   "foldBones": "^(index|middle|pinky|ring|thumb)_|_leaf_|^ball_",
+   "simplify": 0.24,
+   "simplifyError": 0.03,
+   "roles": {
+    "MI_Peasant": [
+     "clothA",
+     "tex",
+     {
+      "hue": 0.2
+     }
+    ],
+    "MI_Regular_Female": [
+     "skin",
+     "tex"
+    ],
+    "MI_Superhero_Female": [
+     "skin",
+     "tex",
+     {
+      "white": 0.85
+     }
+    ],
+    "MI_Hair_1": [
+     "hair",
+     "tex",
+     {
+      "white": 0.9
+     }
+    ],
+    "MI_Hair_2": [
+     "hair",
+     "tex",
+     {
+      "white": 0.9
+     }
+    ],
+    "MI_Eyes": [
+     "fixed",
+     "tex"
+    ]
+   },
+   "meshRoles": {
+    "Legs": {
+     "MI_Peasant": [
+      "clothB",
+      "tex",
+      {
+       "hue": 0.2
+      }
+     ]
+    },
+    "Feet": {
+     "MI_Peasant": [
+      "fixed",
+      "tex"
+     ]
+    }
    }
   }
  ]

@@ -128,7 +128,7 @@ src/ui/       Menus, HUD, minimap
 src/build.js  Content hashes of the loaded files (written by tools/stamp.mjs)
 src/io/       Save slots (IndexedDB) and file export/import
 assets/       Downloaded models, repacked (see CREDITS.md)
-tools/        bake-creatures: turns rigged FBX models into assets/creatures.json
+tools/        bake-creatures: turns rigged FBX or glTF models into assets/creatures.json
               pack-buildings: assembles village buildings from kit pieces into assets/buildings.gltf.json
               pack-structures: packs the photo textures for code-made buildings into assets/structures.json
               bake-trees: grows the trees with ez-tree in headless Chromium and exports them as a GLB
@@ -142,7 +142,7 @@ The village buildings are assembled ahead of time: `tools/pack-buildings/pack.mj
 
 The trees are grown ahead of time: `tools/bake-trees/bake.cjs` opens `bake.html` in headless Chromium, grows each tree listed in `specs.json` with ez-tree (fewer, larger leaf cards than its presets, about 2,000 triangles a tree) and exports them as a GLB. `tools/pack-nature/pack.mjs` adds three Poly Haven boulders (simplified to a few hundred triangles, keeping their colour and normal maps) and the grass, ferns and flowers from the old pack, and writes `assets/nature.gltf.json`. `tools/pack-ground/pack.mjs` evens out the large blotches in the ground photos, so their tiling is hard to see, and writes them with their normal maps and mean colours into `assets/ground.json`.
 
-The creature models are baked ahead of time: `tools/bake-creatures` loads each rigged FBX model in headless Chromium with three.js, keeps the clips listed in `specs.json` (adding a walk cycle for animals that lack one), and writes each model's mesh, bone weights and every frame's bone matrices (as half floats) into `assets/creatures.json`. The game draws each model as one instanced mesh, skinned on the GPU from those matrices.
+The creature models are baked ahead of time: `tools/bake-creatures` loads each rigged FBX or glTF model in headless Chromium with three.js (a person is an outfit, a head cut from a base character and a hairstyle, all on one rig, with clips from a separate animation library), simplifies it with meshoptimizer, folds the finger bones into the hands, keeps the clips listed in `specs.json` (adding a walk cycle for animals that lack one), and writes each model's mesh, bone weights and every frame's bone matrices (as half floats) into `assets/creatures.json`. The game draws each model as one instanced mesh, skinned on the GPU from those matrices.
 
 ## Updating the files
 

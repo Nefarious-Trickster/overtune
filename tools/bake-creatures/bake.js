@@ -1,11 +1,32 @@
-// Bakes rigged, animated FBX models into the compact form the game draws:
+// Bakes rigged, animated FBX or glTF models into the compact form the game draws:
 // one indexed mesh per model with bone indices and weights, plus a table of
 // bone matrices for every frame of every clip (half floats). Runs in a browser
 // (see bake.cjs), because three.js's FBXLoader needs one.
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptSimplifier } from '/mo/meshopt_simplifier.module.js';
 
 const fbx = new FBXLoader();
+const gltf = new GLTFLoader();
+
+/** A model file as one object tree, its clips in .animations. */
+async function load(url) {
+  if (!/\.(gltf|glb)$/i.test(url)) return fbx.loadAsync(url);
+  const g = await gltf.loadAsync(url);
+  g.scene.animations = g.animations;
+  return g.scene;
+}
+
+/** The bone a vertex hangs from most. */
+function mainBone(mesh, i) {
+  const si = mesh.geometry.attributes.skinIndex;
+  const sw = mesh.geometry.attributes.skinWeight;
+  let best = 0;
+  let w = -1;
+  for (let j = 0; j < 4; j++) if (sw.getComponent(i, j) > w) [best, w] = [si.getComponent(i, j), sw.getComponent(i, j)];
+  return mesh.skeleton.bones[best]?.name;
+}
 
 /** Part ids: how the game colours a vertex (see src/render/life.js). */
 export const PART = { fixed: 0, skin: 1, hair: 2, clothA: 3, clothB: 4 };
@@ -17,6 +38,16 @@ function b64(typed) {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(s);
+}
+
+function imageData(img) {
+  const c = document.createElement('canvas');
+  // Small is plenty: faces are averaged anyway.
+  c.width = Math.min(1024, img.width);
+  c.height = Math.min(1024, img.height);
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return g.getImageData(0, 0, c.width, c.height);
 }
 
 async function loadImageData(url) {
@@ -89,13 +120,22 @@ function turnBone(bone, axis, angle) {
 }
 
 export async function bake(spec) {
-  const root = await fbx.loadAsync(spec.file);
+  const root = await load(spec.file);
   const clips = [...root.animations];
-  for (const f of spec.animFiles ?? []) clips.push(...(await fbx.loadAsync(f)).animations);
+  for (const f of spec.animFiles ?? []) clips.push(...(await load(f)).animations);
+  // Further pieces (a head, hair) on the same rig, each perhaps cut down to some bones.
+  const keepOnly = new Map();
+  for (const part of spec.parts ?? []) {
+    const o = await load(part.file);
+    if (part.bones) o.traverse((m) => m.isSkinnedMesh && keepOnly.set(m, new Set(part.bones)));
+    root.add(o);
+  }
+  await MeshoptSimplifier.ready;
   const findClip = (name) => clips.find((c) => c.name === name || c.name.endsWith('|' + name) || c.name.split('|').pop().startsWith(name));
   const pose = poser(root);
   const meshes = [];
-  root.traverse((o) => o.isSkinnedMesh && meshes.push(o));
+  root.traverse((o) => o.isSkinnedMesh && !(spec.skipMeshes ?? []).some((n) => o.name.includes(n)) && meshes.push(o));
+  root.updateMatrixWorld(true);
   if (!meshes.length) throw new Error('no skinned mesh in ' + spec.file);
 
   // Textures sampled into vertex colours.
@@ -107,6 +147,20 @@ export async function bake(spec) {
   const boneList = []; // [meshIndex, boneIndex]
   const V = { pos: [], nor: [], col: [], part: [], bones: [], weights: [] };
   const c = new THREE.Color();
+  // Pieces from different files carry their own copy of the same skeleton: a bone that
+  // moves a vertex the same way in each is stored once.
+  const boneKeys = new Map();
+  const boneKey = (mi, b) => {
+    const k = `${mi}:${b}`;
+    if (!boneKeys.has(k)) {
+      const mesh = meshes[mi];
+      const pre = new THREE.Matrix4().multiplyMatrices(mesh.matrixWorld, mesh.bindMatrixInverse);
+      const post = new THREE.Matrix4().multiplyMatrices(mesh.skeleton.boneInverses[b], mesh.bindMatrix);
+      const r = (m) => m.elements.map((x) => x.toFixed(3)).join(',');
+      boneKeys.set(k, `${mesh.skeleton.bones[b].name}|${r(pre)}|${r(post)}`);
+    }
+    return boneKeys.get(k);
+  };
   meshes.forEach((mesh, mi) => {
     const g = mesh.geometry;
     const pos = g.attributes.position;
@@ -116,14 +170,45 @@ export async function bake(spec) {
     const sw = g.attributes.skinWeight;
     const mats = [].concat(mesh.material);
     const groups = g.groups.length ? g.groups : [{ start: 0, count: g.index ? g.index.count : pos.count, materialIndex: 0 }];
+    const fingers = spec.foldBones ? new RegExp(spec.foldBones) : null;
+    // Small bones (fingers) fold into the bone they hang from.
+    const fold = (b) => {
+      let bone = mesh.skeleton.bones[b];
+      if (!fingers || !bone) return b;
+      while (fingers.test(bone.name) && bone.parent?.isBone) bone = bone.parent;
+      const k = mesh.skeleton.bones.indexOf(bone);
+      return k < 0 ? b : k;
+    };
+    const keep = keepOnly.get(mesh);
     for (const grp of groups) {
       const mat = mats[grp.materialIndex] ?? mats[0];
-      const role = spec.roles?.[mat.name] ?? spec.roles?.['*'] ?? ['fixed', '#ffffff'];
+      const byMesh = Object.entries(spec.meshRoles ?? {}).find(([n]) => mesh.name.includes(n))?.[1];
+      const role = byMesh?.[mat.name] ?? byMesh?.['*'] ?? spec.roles?.[mat.name] ?? spec.roles?.['*'] ?? ['fixed', '#ffffff'];
       if (role === 'skip') continue;
       const [partName, hex] = role;
-      const tex = textures[mat.name];
+      let tex = textures[mat.name];
+      if (!tex && mat.map?.image) {
+        // glTF textures run from the top.
+        tex = imageData(mat.map.image);
+        tex.top = !mat.map.flipY;
+      }
+      // The triangles of this group, perhaps cut down to some bones, then simplified.
+      let tris = [];
       for (let k = grp.start; k < grp.start + grp.count; k += 3) {
-        const tri = [0, 1, 2].map((j) => (g.index ? g.index.getX(k + j) : k + j));
+        const t = [0, 1, 2].map((j) => (g.index ? g.index.getX(k + j) : k + j));
+        if (keep && !t.every((i) => keep.has(mainBone(mesh, i)))) continue;
+        tris.push(...t);
+      }
+      if (spec.simplify && tris.length > 60) {
+        const positions = new Float32Array(pos.count * 3);
+        for (let i = 0; i < pos.count; i++) positions.set([pos.getX(i), pos.getY(i), pos.getZ(i)], i * 3);
+        const target = Math.max(36, Math.floor((tris.length * (spec.simplifyBy?.[mesh.name] ?? spec.simplify)) / 3) * 3);
+        const [out] = MeshoptSimplifier.simplify(new Uint32Array(tris), positions, 3, target, spec.simplifyError ?? 0.02, ['LockBorder']);
+        tris = [...out];
+      }
+      const texCols = [];
+      for (let k = 0; k < tris.length; k += 3) {
+        const tri = [tris[k], tris[k + 1], tris[k + 2]];
         let faceCol = null;
         if (tex && uv) {
           // One colour per face, sampled at its middle: a clean low-poly look.
@@ -138,7 +223,8 @@ export async function bake(spec) {
               w += (uv.getY(i) * wts[j]) / tw;
             });
             const px = Math.min(tex.width - 1, Math.max(0, Math.floor((u - Math.floor(u)) * tex.width)));
-            const py = Math.min(tex.height - 1, Math.max(0, Math.floor((1 - (w - Math.floor(w))) * tex.height)));
+            const fv = w - Math.floor(w);
+            const py = Math.min(tex.height - 1, Math.max(0, Math.floor((tex.top ? fv : 1 - fv) * tex.height)));
             const o = (py * tex.width + px) * 4;
             for (let k = 0; k < 3; k++) acc[k] += (tex.data[o + k] / 255) ** 2.2 / W8.length;
           }
@@ -152,22 +238,29 @@ export async function bake(spec) {
             faceCol.lerp(ramp[k].clone().lerp(ramp[k + 1], x - k), spec.ramp.amount ?? 0.7);
           }
         }
+        if (faceCol && hex === 'tex') texCols.push(V.col.length);
         for (const i of tri) {
           V.pos.push(pos.getX(i), pos.getY(i), pos.getZ(i));
           V.nor.push(nor.getX(i), nor.getY(i), nor.getZ(i));
           if (faceCol) c.copy(faceCol);
           else if (hex === 'linear') c.setRGB(...spec.linear[mat.name]);
           else c.set(hex);
-          const sc = c.clone().convertLinearToSRGB();
-          V.col.push(sc.r, sc.g, sc.b);
+          V.col.push(c.r, c.g, c.b); // linear for now
           V.part.push(PART[partName]);
-          // Keep the four strongest influences, remapped to the bones in use.
-          const inf = [0, 1, 2, 3].map((j) => [si.getComponent(i, j), sw.getComponent(i, j)]).filter(([, wt]) => wt > 0.001);
+          // Keep the four strongest influences, folded and remapped to the bones in use.
+          const merged = new Map();
+          for (let j = 0; j < 4; j++) {
+            const wt = sw.getComponent(i, j);
+            if (wt <= 0.001) continue;
+            const b = fold(si.getComponent(i, j));
+            merged.set(b, (merged.get(b) ?? 0) + wt);
+          }
+          const inf = [...merged];
           inf.sort((a, b) => b[1] - a[1]);
           const sum = inf.reduce((a, [, wt]) => a + wt, 0) || 1;
           for (let j = 0; j < 4; j++) {
             const [b, wt] = inf[j] ?? [0, 0];
-            const key = `${mi}:${b}`;
+            const key = boneKey(mi, b);
             if (wt > 0 && !usedBones.has(key)) {
               usedBones.set(key, boneList.length);
               boneList.push([mi, b]);
@@ -177,8 +270,32 @@ export async function bake(spec) {
           }
         }
       }
+      // A tinted part keeps the texture's light and shade, but the game gives the colour:
+      // grey, scaled so the part's average comes out a little under white.
+      if (partName !== 'fixed' && texCols.length) {
+        const lum = (o) => 0.2126 * V.col[o] + 0.7152 * V.col[o + 1] + 0.0722 * V.col[o + 2];
+        const mean = texCols.reduce((a, o) => a + lum(o), 0) / texCols.length || 1;
+        const gain = (role[2]?.white ?? 0.8) / mean;
+        for (const o of texCols) {
+          const l = lum(o);
+          // How much of the texture's own colour survives (0: plain grey).
+          const keepHue = role[2]?.hue ?? 0;
+          for (let v = 0; v < 3; v++) {
+            for (let ch = 0; ch < 3; ch++) {
+              const x = o + v * 3 + ch;
+              V.col[x] = Math.min(1, (l + (V.col[x] - l) * keepHue) * gain);
+            }
+          }
+        }
+      }
     }
   });
+  for (let k = 0; k < V.col.length; k += 3) {
+    c.setRGB(V.col[k], V.col[k + 1], V.col[k + 2]).convertLinearToSRGB();
+    V.col[k] = c.r;
+    V.col[k + 1] = c.g;
+    V.col[k + 2] = c.b;
+  }
 
   // ---- bone matrices: F = meshWorld * bindInv * boneWorld * boneInverse * bind
   const _m = new THREE.Matrix4();
@@ -340,7 +457,7 @@ export async function bake(spec) {
   const half = new Uint16Array(rows.length * boneList.length * 12);
   rows.forEach((row, r) => row.forEach((v, k) => (half[r * row.length + k] = toHalf(v))));
   return {
-    info: { yaw: +yaw.toFixed(3), check: (() => {
+    info: { meshes: meshes.map((m) => m.name + ':' + [].concat(m.material).map((x) => x.name).join('/')), yaw: +yaw.toFixed(3), check: (() => {
       // Skin the idle clip's first stored frame, as the shader will.
       const bb = new THREE.Box3();
       const M = boneList.map((_, k) => { const r = rows[clipInfo.idle?.start ?? 0]; const o = k * 12; return new THREE.Matrix4().set(r[o], r[o + 1], r[o + 2], r[o + 3], r[o + 4], r[o + 5], r[o + 6], r[o + 7], r[o + 8], r[o + 9], r[o + 10], r[o + 11], 0, 0, 0, 1); });

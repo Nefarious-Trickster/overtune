@@ -650,6 +650,8 @@ export function rebuildWallMask(world) {
   const mask = world.wallMask;
   for (const i of world.wallCells) mask[i] = 0;
   const cells = [];
+  // Each wall's centre and reach, so a walk far from every wall need not look closer.
+  const rings = [];
   const mark = (x, z, gates) => {
     if (x < 0 || z < 0 || x >= W || z >= D) return;
     if (gates.some((g) => dist(g.x, g.z, x, z) < GATE_HALF + 0.2)) return;
@@ -665,6 +667,7 @@ export function rebuildWallMask(world) {
       if (!b.line || b.built < 1) continue;
       const pts = b.line;
       const gates = b.gates ?? [];
+      rings.push({ b, x: b.x, z: b.z, r: Math.max(...pts.map(([x, z]) => dist(x, z, b.x, b.z))) + 1.5 });
       for (let k = 0; k < pts.length; k++) {
         if (b.skip?.[k]) continue;
         const [ax, az] = pts[k];
@@ -687,6 +690,7 @@ export function rebuildWallMask(world) {
     }
   }
   world.wallCells = cells;
+  world.wallRings = rings;
   if (!cells.length) return;
   for (const c of world.creatures) {
     const i = cell(world, c.x, c.z);
@@ -713,10 +717,27 @@ export function rebuildWallMask(world) {
   }
 }
 
+const sides = new WeakMap();
+
+/** Rings of points just outside a wall and just inside it, to walk round by. */
+function wallSides(b) {
+  let c = sides.get(b);
+  if (c?.line === b.line) return c;
+  const ring = (off) =>
+    b.line.map(([x, z]) => {
+      const d = dist(x, z, b.x, b.z) || 1;
+      return [x + ((x - b.x) / d) * off, z + ((z - b.z) / d) * off];
+    });
+  c = { line: b.line, outer: ring(2.2), inner: ring(-2.2) };
+  sides.set(b, c);
+  return c;
+}
+
 /** Does a straight walk from one point to another run into a wall? */
 export function crossesWall(world, x0, z0, x1, z1) {
   const mask = world.wallMask;
   if (!mask || !world.wallCells?.length) return false;
+  if (world.wallRings && !world.wallRings.some((g) => segDist(g.x, g.z, x0, z0, x1, z1) < g.r)) return false;
   const W = world.width;
   const n = Math.ceil(dist(x0, z0, x1, z1) / 0.35);
   const first = cell(world, x0, z0);
@@ -734,19 +755,12 @@ export function crossesWall(world, x0, z0, x1, z1) {
 export function gateRoute(world, x0, z0, x1, z1) {
   let best = null;
   let bd = Infinity;
-  for (const st of world.settlements) {
-    if (st.tier === 'ruin') continue;
-    for (const b of st.buildings) {
-      if (!b.line || b.built < 1 || !b.gates?.length) continue;
+  for (const wr of world.wallRings ?? []) {
+    {
+      const b = wr.b;
+      if (!b.gates?.length || segDist(wr.x, wr.z, x0, z0, x1, z1) >= wr.r) continue;
       const N = b.line.length;
-      // A ring of points just outside the wall, and one just inside, to walk round by.
-      const ring = (off) =>
-        b.line.map(([x, z]) => {
-          const d = dist(x, z, b.x, b.z) || 1;
-          return [x + ((x - b.x) / d) * off, z + ((z - b.z) / d) * off];
-        });
-      const outer = ring(2.2);
-      const inner = ring(-2.2);
+      const { outer, inner } = wallSides(b);
       const inside = (x, z) => {
         // Inside the wall: nearer the centre than the wall at that angle.
         const a = Math.atan2(z - b.z, x - b.x);

@@ -436,17 +436,55 @@ function siteOk(world, x, z, r, rise = 0.55) {
   return hi - lo < rise;
 }
 
-function overlaps(world, x, z, r, ignore = null) {
+const GRID = 8;
+const grids = new WeakMap();
+
+/**
+ * Every building in buckets of ground, to find those near a point quickly. Built
+ * afresh each day, or when buildings come or go.
+ */
+function buildingGrid(world) {
+  let total = 0;
+  for (const s of world.settlements) total += s.buildings.length;
+  const key = `${world.day}|${world.nextId}|${total}`;
+  let g = grids.get(world);
+  if (g?.key === key) return g;
+  g = { key, cells: new Map(), rings: [], reach: 0 };
   for (const s of world.settlements) {
-    if (dist2(s, x, z) > (s.radius + 40) ** 2) continue;
     for (const b of s.buildings) {
-      if (b === ignore) continue;
       if (BUILDINGS[b.type].ring) {
-        if (b.line ? distToWall(b, x, z) < r + 0.9 : Math.abs(Math.hypot(x - b.x, z - b.z) - b.ring) < r + 0.9) return true;
+        const R = b.line ? Math.max(...b.line.map(([x, z]) => Math.hypot(x - b.x, z - b.z))) : b.ring;
+        g.rings.push([b, R]);
         continue;
       }
-      const rr = r + claimOf(b) + 0.35;
-      if (dist2(b, x, z) < rr * rr) return true;
+      const c = claimOf(b);
+      g.reach = Math.max(g.reach, c);
+      const k = Math.floor(b.x / GRID) * 65536 + Math.floor(b.z / GRID);
+      let l = g.cells.get(k);
+      if (!l) g.cells.set(k, (l = []));
+      l.push([b, c]);
+    }
+  }
+  grids.set(world, g);
+  return g;
+}
+
+function overlaps(world, x, z, r, ignore = null) {
+  const g = buildingGrid(world);
+  for (const [b, R] of g.rings) {
+    if (b === ignore || Math.hypot(x - b.x, z - b.z) > R + r + 2) continue;
+    if (b.line ? distToWall(b, x, z) < r + 0.9 : Math.abs(Math.hypot(x - b.x, z - b.z) - b.ring) < r + 0.9) return true;
+  }
+  const reach = r + g.reach + 0.35;
+  for (let kx = Math.floor((x - reach) / GRID); kx <= Math.floor((x + reach) / GRID); kx++) {
+    for (let kz = Math.floor((z - reach) / GRID); kz <= Math.floor((z + reach) / GRID); kz++) {
+      const l = g.cells.get(kx * 65536 + kz);
+      if (!l) continue;
+      for (const [b, c] of l) {
+        if (b === ignore) continue;
+        const rr = r + c + 0.35;
+        if (dist2(b, x, z) < rr * rr) return true;
+      }
     }
   }
   return false;
@@ -862,17 +900,20 @@ function paveSquare(world, s, sim) {
 function growStreets(world, s, rand, sim, sys = null) {
   s.streets ??= [];
   const mains = s.streets.filter((st) => st.kind === 'main');
+  const radial = mains.filter((st) => !st.fork);
   const rank = rankOf(s);
   const wantMains = rank >= 4 ? 5 : rank >= 3 ? 4 : 3;
   const taken = streetTaken(s, 0.4);
   // Streets grow with the people, not ahead of them; only main streets may take farmland.
-  if (s.streets.reduce((n, st) => n + (st.kind === 'track' ? 0 : st.pts.length), 0) > 40 + s.pop * 1.5) return false;
+  // (Many plots along them are too steep or taken by workshops and yards, so allow plenty.)
+  if (s.streets.reduce((n, st) => n + (st.kind === 'track' ? 0 : st.pts.length), 0) > 60 + s.pop * 2.6) return false;
   const opts = { taken, fields: true, built: false };
-  const laneOpts = { taken, fields: false, built: false };
+  // Small places keep their fields; a town, short of room, builds over the nearest.
+  const laneOpts = { taken, fields: rank >= 3, built: false };
   const roll = rand();
-  if (mains.length < wantMains && roll < 0.5) {
+  if (radial.length < wantMains && roll < 0.5) {
     // Another main street, in the widest gap between the others.
-    const angles = mains.map((st) => st.a).sort((p, q) => p - q);
+    const angles = radial.map((st) => st.a).sort((p, q) => p - q);
     let a = rand() * Math.PI * 2;
     if (angles.length) {
       let gap = -1;
@@ -897,19 +938,40 @@ function growStreets(world, s, rand, sim, sys = null) {
     }
   }
   if (roll < 0.75 && mains.length) {
-    // Lengthen the shortest main street.
-    const st = mains.reduce((p, q) => (p.pts.length <= q.pts.length ? p : q));
-    const n = st.pts.length;
-    const [ax, az] = st.pts[n - 2];
-    const [bx, bz] = st.pts[n - 1];
-    const more = traceStreet(world, s, bx, bz, Math.atan2(bz - az, bx - ax), 7, opts);
-    if (more.length > 2) {
-      const ext = { kind: st.kind, pts: more };
-      takeFields(world, s, ext, sim);
-      clearFor(world, s, ext, sim, sys);
-      st.pts.push(...more.slice(1));
-      paveStreet(world, ext, sim, rank >= 3);
-      return true;
+    // Lengthen a main street, the shortest that can go on; where one meets a slope or
+    // the water, it may fork off to one side instead.
+    for (const st of [...mains].sort((p, q) => p.pts.length - q.pts.length)) {
+      // One that could not go on is tried again a year later: the town's ground grows.
+      if (st.end && world.day - st.end < DAYS_PER_YEAR) continue;
+      const n = st.pts.length;
+      const [ax, az] = st.pts[n - 2];
+      const [bx, bz] = st.pts[n - 1];
+      const ahead = Math.atan2(bz - az, bx - ax);
+      const more = traceStreet(world, s, bx, bz, ahead, 7, opts);
+      if (more.length > 2) {
+        const ext = { kind: st.kind, pts: more };
+        takeFields(world, s, ext, sim);
+        clearFor(world, s, ext, sim, sys);
+        st.pts.push(...more.slice(1));
+        paveStreet(world, ext, sim, rank >= 3);
+        return true;
+      }
+      if (rank >= 3 && !st.fork && !st.forked) {
+        const side = rand() < 0.5 ? 1 : -1;
+        for (const turn of [0.6 * side, -0.6 * side]) {
+          const pts = traceStreet(world, s, bx, bz, ahead + turn, 8, opts);
+          if (pts.length < 4) continue;
+          const fork = { kind: 'main', a: +(ahead + turn).toFixed(3), pts, fork: true };
+          takeFields(world, s, fork, sim);
+          clearFor(world, s, fork, sim, sys);
+          s.streets.push(fork);
+          paveStreet(world, fork, sim, true);
+          st.end = world.day;
+          st.forked = true;
+          return true;
+        }
+      }
+      st.end = world.day;
     }
   }
   // A lane off a street, square to it.
@@ -941,10 +1003,11 @@ function growStreets(world, s, rand, sim, sys = null) {
   return false;
 }
 
-/** Fields a new street runs through are given up to the town. */
+/** Fields a new street runs through, and in a town those where its houses will stand, are given up to the town. */
 function takeFields(world, s, st, sim) {
+  const m = rankOf(s) >= 3 && st.kind !== 'track' ? 3.4 : 0;
   s.fields = s.fields.filter((f) => {
-    const hit = st.pts.some(([x, z]) => x > f.x - 1.6 && x < f.x + 4.6 && z > f.z - 1.6 && z < f.z + 4.6);
+    const hit = st.pts.some(([x, z]) => x > f.x - 1.6 - m && x < f.x + 4.6 + m && z > f.z - 1.6 - m && z < f.z + 4.6 + m);
     if (hit) unfield(world, sim, f);
     return !hit;
   });
@@ -1742,7 +1805,9 @@ export class SettlementSystem {
       if (rankOf(s) >= 2 && (world.day + s.id * 37) % Math.floor(DAYS_PER_YEAR / 2) === 0) roadToNeighbour(world, s, sim);
       if (s.liege && (world.day + s.id) % 30 === 0) this.tribute(world, s);
       if ((world.day + s.id) % 5 === 0) this.house(world, s, people);
-      if (s.pop > stage.split && rand() < 0.01) this.split(world, sim, s, adults, rand);
+      // Full, with no room left for another house: some families go and found a new place.
+      const boxedIn = s.pop + 1 >= homes && HOMES[Math.max(0, rankOf(s))].every((t) => s.blocked?.[t] !== undefined && world.day - s.blocked[t] < 90);
+      if ((s.pop > stage.split || (boxedIn && s.pop >= 24)) && rand() < 0.01) this.split(world, sim, s, adults, rand);
       // Hunger drives families away to try their luck elsewhere; faith keeps some at home.
       else if (s.famine && adults.length >= 6 && rand() < 0.02 / (1 + s.faith * 0.5)) this.split(world, sim, s, adults, rand, true);
 
