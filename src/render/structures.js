@@ -10,6 +10,7 @@ import { assetUrl } from '../build.js';
 import { dataToBlob } from './embedded.js';
 import { litMaterial } from './materials.js';
 import { reportProblem } from './report.js';
+import { raceStructures } from './raceStructures.js';
 
 /** How each material looks: roughness and a base tint. */
 const LOOKS = {
@@ -31,6 +32,8 @@ const LOOKS = {
   leaf: { roughness: 0.95, color: '#ffffff', plain: '#3c5230' },
   water: { roughness: 0.12, metalness: 0.1, color: '#ffffff', plain: '#4d6e7c' },
   hay: { roughness: 1, color: '#ffffff', tex: 'thatch', mult: [1.15, 1.05, 0.8] },
+  gold: { roughness: 0.35, metalness: 0.7, color: '#ffffff', plain: '#c9a24a' },
+  bone: { roughness: 0.7, color: '#ffffff', plain: '#e6dcc6' },
 };
 
 let pending = null;
@@ -216,6 +219,14 @@ class Model {
       }
     }
     return this;
+  }
+
+  /** A shape turned about the y axis from [radius, height] points, bottom first. */
+  lathe(mat, profile, at, { seg = 16, ...opts } = {}) {
+    const g = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+    const R = Math.max(...profile.map((p) => p[0]));
+    const H = Math.max(...profile.map((p) => p[1])) - Math.min(...profile.map((p) => p[1]));
+    return this.add(mat, g, { at, uv: 'wrap', wrap: [Math.PI * 2 * R, H], ...opts });
   }
 
   /** A row of merlons along x, centred, on top of a wall of thickness t. */
@@ -1008,6 +1019,7 @@ export function buildStructures(textures, clipPatch) {
     castle3: make(castle(3)),
     castle4: make(castle(4)),
     castle5: make(castle(5)),
+    ...raceStructures(make),
   };
 }
 

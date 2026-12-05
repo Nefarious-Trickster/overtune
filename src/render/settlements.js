@@ -369,6 +369,11 @@ export class SettlementView {
     return all;
   }
 
+  /** A people's own model of a kind of building, or the common one. */
+  raceKit(race, key) {
+    return (race && race !== 'human' && this.kit[`${race}:${key}`]) || this.kit[key];
+  }
+
   /** Jobs for one model: whole, or clipped while building or in ruins. */
   modelJobs(jobs, kit, b, y, ruin, extra = {}) {
     if (b.built >= 1 && !ruin) {
@@ -382,11 +387,11 @@ export class SettlementView {
   }
 
   /** A wall along its line: runs of palisade or stone between towers, open where cliffs or water guard it, with gates where the streets pass. */
-  lineJobs(jobs, b, ruin, cam) {
+  lineJobs(jobs, b, ruin, cam, race = null) {
     const stone = b.type === 'walls';
-    const run = this.kit[stone ? 'wallRun' : 'palisadeRun'];
-    const gate = this.kit[stone ? 'gatehouse' : 'palisadeGate'];
-    const tower = stone ? this.kit.wallTower : null;
+    const run = this.raceKit(race, stone ? 'wallRun' : 'palisadeRun');
+    const gate = this.raceKit(race, stone ? 'gatehouse' : 'palisadeGate');
+    const tower = stone ? this.raceKit(race, 'wallTower') : null;
     if (!run || !gate) return;
     const world = this.world;
     const pts = b.line;
@@ -438,12 +443,12 @@ export class SettlementView {
   }
 
   /** A wall around a settlement: runs of palisade or stone, gates, and towers. */
-  ringJobs(jobs, b, ruin, cam) {
-    if (b.line) return this.lineJobs(jobs, b, ruin, cam);
+  ringJobs(jobs, b, ruin, cam, race = null) {
+    if (b.line) return this.lineJobs(jobs, b, ruin, cam, race);
     const stone = b.type === 'walls';
-    const run = this.kit[stone ? 'wallRun' : 'palisadeRun'];
-    const gate = this.kit[stone ? 'gatehouse' : 'palisadeGate'];
-    const tower = stone ? this.kit.wallTower : null;
+    const run = this.raceKit(race, stone ? 'wallRun' : 'palisadeRun');
+    const gate = this.raceKit(race, stone ? 'gatehouse' : 'palisadeGate');
+    const tower = stone ? this.raceKit(race, 'wallTower') : null;
     if (!run || !gate) return;
     const world = this.world;
     const R = b.ring;
@@ -500,11 +505,12 @@ export class SettlementView {
     this.mills = [];
     for (const s of world.settlements) {
       const ruin = s.tier === Tier.RUIN;
+      const race = s.race && s.race !== 'human' ? s.race : null;
       for (const b of s.buildings) {
         const def = BUILDINGS[b.type];
         if (!def) continue;
         if (def.ring) {
-          this.ringJobs(jobs, b, ruin, cam);
+          this.ringJobs(jobs, b, ruin, cam, race);
           continue;
         }
         const d2 = (b.x - cam.x) ** 2 + (b.z - cam.z) ** 2;
@@ -516,19 +522,22 @@ export class SettlementView {
           if (!ruin && d2 < NEAR * NEAR * 2) hearthFires.push({ x: b.x, y: y + 0.05, z: b.z, size: 1 });
           continue;
         }
-        const kit = this.kit[b.type === 'castle' ? `castle${b.level ?? 1}` : b.type];
+        const key = b.type === 'castle' ? `castle${b.level ?? 1}` : b.type;
+        // Elves, dwarves and orcs build in their own way; the far stand-ins are human houses, so not for them.
+        const own = race ? this.kit[`${race}:${key}`] : null;
+        const kit = own || this.kit[key];
         if (b.type === 'tent' && !kit) {
           if (b.built >= 1 || b.built > 0.3) jobs.push([this.tents, b, y, Math.min(1, 0.4 + b.built * 0.6)]);
           if (b.built < 1) jobs.push([this.lumber, { ...b, x: b.x + 0.55, rot: b.rot + 1 }, y, 1]);
           continue;
         }
         if (!near && NEAR_ONLY.has(b.type)) continue;
-        if (!kit || (!near && this.blocks[b.type])) {
+        if (!kit || (!near && !own && this.blocks[b.type])) {
           if ((b.built >= 1 || ruin) && this.blocks[b.type]) jobs.push([this.blocks[b.type], b, y, KIT_SCALE, ruin]);
           continue;
         }
         this.modelJobs(jobs, kit, b, y, ruin);
-        if (b.built >= 1 && !ruin) {
+        if (b.built >= 1 && !ruin && !own) {
           const top = CHIMNEYS[b.type];
           if (top && d2 < 120 * 120) {
             _v.set(top[0], top[1], top[2]).multiplyScalar(KIT_SCALE).applyAxisAngle(_up, b.rot);

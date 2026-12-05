@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { assetUrl } from '../build.js';
 import { litMaterial } from './materials.js';
 import { DAYS_PER_YEAR } from '../sim/simulation.js';
+import { raceOf } from '../sim/races.js';
 
 // ---------------------------------------------------------------- palette
 
@@ -19,6 +20,17 @@ const SWATCHES = {
   wool: ['#f6f1e6', '#efe8d8', '#e8dfcc', '#faf6ee', '#d9cfbd', '#4a403a'],
   deer: ['#ffffff', '#f2e6dc', '#e6d6c8', '#fff4ea'],
   wolf: ['#9a9ca3', '#83858c', '#b4b4b6', '#6c6e75', '#a39a8e'],
+  // The other peoples: fair elves in greens and silver, ruddy dwarves in deep
+  // reds and blues, green-skinned orcs in leather and dark hide.
+  elfSkin: ['#f6e2cc', '#efd8c0', '#e8d0bc', '#f4e6d8', '#e0c4a8'],
+  elfHair: ['#e8d8a0', '#d8d0c0', '#c8a060', '#2a2420', '#a04a28', '#f0ecdc'],
+  elfCloth: ['#e8e4d8', '#8aa880', '#5e7e5a', '#c8c0a0', '#6a8aa0', '#a89060', '#3e5a48', '#d0d8e0'],
+  dwarfSkin: ['#e8b090', '#d89a7a', '#c88a66', '#b87858', '#f0c0a0'],
+  dwarfHair: ['#8a3018', '#b04a20', '#4a2f1d', '#1a1411', '#c87a30', '#6d4526'],
+  dwarfCloth: ['#7a2a24', '#3a4a6a', '#6a5030', '#4a4440', '#8a6a2a', '#2e3a4a', '#5a2a30'],
+  orcSkin: ['#7a9a5a', '#6a8a4a', '#5a7a40', '#8aa070', '#6e7e4a', '#4e6a3a', '#8a8a5a'],
+  orcHair: ['#1a1411', '#2a1c14', '#3a2a20', '#1e1a16'],
+  orcCloth: ['#5a4030', '#3a2e26', '#6a2a20', '#4a3a2a', '#7a6a50', '#2e2620', '#6a5a40'],
 };
 
 const PALETTE = [];
@@ -38,10 +50,12 @@ function coloursFor(c, out) {
   const s = c.seed;
   switch (c.species) {
     case 'human': {
-      out[0] = pick('skin', s >> 2);
-      out[1] = c.age > DAYS_PER_YEAR * 52 ? GREY_HAIR : pick('hair', s >> 5);
-      out[2] = pick('cloth', s >> 8);
-      out[3] = (s >> 12) % 3 === 0 ? pick('cloth', s >> 14) : pick('legs', s >> 14);
+      const r = c.race && c.race !== 'human' ? c.race : '';
+      const cloth = r ? `${r}Cloth` : 'cloth';
+      out[0] = pick(r ? `${r}Skin` : 'skin', s >> 2);
+      out[1] = c.age > DAYS_PER_YEAR * 52 * raceOf(c).life ? GREY_HAIR : pick(r ? `${r}Hair` : 'hair', s >> 5);
+      out[2] = pick(cloth, s >> 8);
+      out[3] = (s >> 12) % 3 === 0 ? pick(cloth, s >> 14) : pick('legs', s >> 14);
       break;
     }
     case 'sheep':
@@ -198,7 +212,11 @@ const FADE = 0.22;
 const HUMANS = ['folk_m1', 'folk_f1', 'folk_m2', 'folk_f2'];
 
 function modelNameFor(c) {
-  if (c.species === 'human') return HUMANS[c.seed % HUMANS.length];
+  if (c.species === 'human') {
+    const name = HUMANS[c.seed % HUMANS.length];
+    // Dwarf men all wear beards.
+    return c.race === 'dwarf' && name === 'folk_m1' ? 'folk_m2' : name;
+  }
   return c.species;
 }
 
@@ -426,7 +444,10 @@ export class CreatureView {
       const k = young * (0.94 + (c.seed % 97) / 800) * (0.3 + 0.7 * t.born);
       p.set(c.x, this.data.heightAt(c.x, c.z), c.z);
       q.setFromAxisAngle(up, c.dir);
-      s.setScalar(k);
+      if (c.race) {
+        const r = raceOf(c);
+        s.set(k * r.width, k * r.height, k * r.width);
+      } else s.setScalar(k);
       m.compose(p, q, s);
       batch.push(m, rows, mix, coloursFor(c, tmpColours));
     }

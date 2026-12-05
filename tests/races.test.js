@@ -67,11 +67,13 @@ test('the peoples start with the old grudges, and change their minds', () => {
   assert.equal(opinion(w, 'orc', 'elf'), opinion(w, 'elf', 'orc'));
   assert.ok(opinion(w, 'dwarf', 'human') > 0);
   assert.equal(opinion(w, 'elf', 'elf'), 60);
-  for (let k = 0; k < 40; k++) shiftOpinion(w, 'human', 'orc', 1);
+  for (let k = 0; k < 120; k++) shiftOpinion(w, 'human', 'orc', 1);
   assert.ok(opinion(w, 'orc', 'human') > 0);
   assert.ok(w.chronicle.some((e) => e.text.includes('Humans and Orcs grow closer')));
   // Kept in a save.
-  assert.equal(w.meta().relations['human|orc'], 15);
+  assert.equal(w.meta().relations['human|orc'], opinion(w, 'human', 'orc'));
+  // Strong feelings are slow to grow stronger.
+  assert.ok(opinion(w, 'human', 'orc') < 80);
 });
 
 test('rulers have a character, leaning by their people', () => {

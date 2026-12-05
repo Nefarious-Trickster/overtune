@@ -5,6 +5,7 @@ import { sculpt, flatten } from '../sim/terraform.js';
 import { markLakes } from '../sim/worldgen.js';
 import { strike, addRain } from '../sim/nature.js';
 import { spawnCreature, killInRadius, walkable, SPECIES } from '../sim/life.js';
+import { RACES } from '../sim/races.js';
 
 const svg = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 
@@ -16,19 +17,24 @@ export const ICONS = {
   lightning: svg('<path d="M13.5 2.5L5.5 13.5h6l-1.5 8 8.5-11.5h-6z"/>'),
   smite: svg('<path d="M12 2.5v4M7 4l1.5 3M17 4l-1.5 3"/><circle cx="12" cy="14" r="5.5"/><circle cx="10" cy="13.5" r="1"/><circle cx="14" cy="13.5" r="1"/><path d="M10.5 17h3"/>'),
   human: svg('<circle cx="12" cy="5" r="2.5"/><path d="M12 8.5v6.5M7 11h10M8.5 21l3.5-6 3.5 6"/>'),
+  elf: svg('<circle cx="12" cy="6" r="2.5"/><path d="M9.5 5l-3-2.5M14.5 5l3-2.5"/><path d="M12 9.5v6M8 12h8M9 21l3-5.5 3 5.5"/>'),
+  dwarf: svg('<circle cx="12" cy="7" r="2.5"/><path d="M9.5 9c0 4 5 4 5 0"/><path d="M7 13h10M12 12v4M8 21l1.5-5h5L16 21"/>'),
+  orc: svg('<path d="M8.5 5.5a3.5 3.5 0 0 1 7 0v1.5a3.5 3.5 0 0 1-7 0z"/><path d="M10 8.5v-1.5M14 8.5v-1.5"/><path d="M12 11v5M6 13l3-1h6l3 1M8.5 21l3.5-5 3.5 5"/>'),
   sheep: svg('<path d="M5 9.5a3 3 0 0 1 4-2.5 3 3 0 0 1 5 0 3 3 0 0 1 4 3 2.8 2.8 0 0 1-1 5.5H6a3 3 0 0 1-1-6z"/><circle cx="19.5" cy="9" r="1.8"/><path d="M8 15.5v4M14 15.5v4"/>'),
   deer: svg('<path d="M4.5 13.5h10.5l3-4"/><path d="M5.5 13.5v7M14 13.5v7M4.5 13.5l-1.5-2"/><circle cx="18.5" cy="8.5" r="1.5"/><path d="M17.5 7l-2-4.5M19.5 7l2-4.5M16 4.5h-2M21 4.5h1.5"/>'),
   wolf: svg('<path d="M3.5 14.5h11l4-3.5 1-4.5-2.5 2-2.5 2"/><path d="M4.5 14.5v6M13.5 14.5v6M3.5 14.5L2 11"/><path d="M18 7.5l.5-3 1.5 2.5"/>'),
 };
 
-function spawnPower(species, color) {
+function spawnPower(species, color, race = null) {
   const sp = SPECIES[species];
+  const people = race && RACES[race];
   return {
-    key: species,
-    name: sp.name,
+    key: race ?? species,
+    name: people ? people.plural : species === 'human' ? 'Humans' : sp.name,
     group: species === 'human' ? 'Peoples' : 'Animals',
-    desc:
-      species === 'human'
+    desc: people
+      ? RACE_DESC[race]
+      : species === 'human'
         ? 'Place people on the land. Those who meet make camp, gather food, build homes and, if they prosper, grow into villages.'
         : species === 'wolf'
           ? 'Wolves roam the wilds and hunt sheep and deer when hungry.'
@@ -44,7 +50,7 @@ function spawnPower(species, color) {
         const x = hit.x + Math.cos(a) * r;
         const z = hit.z + Math.sin(a) * r;
         if (!walkable(world, x, z)) continue;
-        const c = spawnCreature(world, species, x, z);
+        const c = spawnCreature(world, species, x, z, Math.random, { race: race ?? 'human' });
         if (!c) continue;
         ctx.effects.puff(x, ctx.heightAt(x, z), z, 0xfff3d0, 0.5, 0.6);
         if (species === 'human' && !world.chronicle.some((e) => e.kind === 'first-people')) {
@@ -53,11 +59,17 @@ function spawnPower(species, color) {
         }
         return true;
       }
-      ctx.refuse(`${sp.plural} cannot live there.`);
+      ctx.refuse(`${people ? people.plural : sp.plural} cannot live there.`);
       return false;
     },
   };
 }
+
+const RACE_DESC = {
+  elf: 'Place elves. Long-lived and slow to grow, they settle the forests, build white houses with green spires among the trees, and raise no walls. Old enemies of orcs.',
+  dwarf: 'Place dwarves. Short, stout and long-lived, they settle hills and mountains, quarry stone like no one else, and build squat stone towns on a straight grid.',
+  orc: 'Place orcs. Short-lived but quick to breed, they hunt the badlands and plains, live in hide yurts packed round their war fires, and ring their camps with spiked stakes.',
+};
 
 export const POWERS = [
   {
@@ -154,6 +166,9 @@ export const POWERS = [
     },
   },
   spawnPower('human', '#ffe0a8'),
+  spawnPower('human', '#d8f0c0', 'elf'),
+  spawnPower('human', '#e8b890', 'dwarf'),
+  spawnPower('human', '#a8c880', 'orc'),
   spawnPower('sheep', '#f5f0e6'),
   spawnPower('deer', '#d9a46a'),
   spawnPower('wolf', '#b9bcc4'),
@@ -162,4 +177,4 @@ export const POWERS = [
 export const POWER_BY_KEY = Object.fromEntries(POWERS.map((p) => [p.key, p]));
 
 /** The default hotbar: nine slots. */
-export const DEFAULT_HOTBAR = ['raise', 'lower', 'rain', 'lightning', 'smite', 'human', 'sheep', 'deer', 'wolf'];
+export const DEFAULT_HOTBAR = ['raise', 'lower', 'rain', 'lightning', 'smite', 'human', 'elf', 'dwarf', 'orc'];

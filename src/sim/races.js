@@ -170,6 +170,8 @@ export function shiftOpinion(world, a, b, by, sim = null) {
   if (a === b || !by) return opinion(world, a, b);
   const k = pair(a, b);
   const was = opinion(world, a, b);
+  // Feelings harden slowly: the stronger they are, the harder to push further.
+  if (Math.sign(by) === Math.sign(was)) by *= Math.max(0.05, 1 - Math.abs(was) / 100);
   const now = Math.max(-100, Math.min(100, was + by));
   (world.relations ??= {})[k] = +now.toFixed(2);
   const m0 = moodOf(was);
@@ -180,6 +182,14 @@ export function shiftOpinion(world, a, b, by, sim = null) {
     sim?.emit?.('chronicle');
   }
   return now;
+}
+
+/** Once a year, old feelings creep back: each score moves a little toward the old one. */
+export function relaxOpinions(world) {
+  for (const k of Object.keys(world.relations ?? {})) {
+    const base = CLASSIC[k] ?? 0;
+    world.relations[k] = +(world.relations[k] + (base - world.relations[k]) * 0.04).toFixed(2);
+  }
 }
 
 // ---------------------------------------------------------------- rulers

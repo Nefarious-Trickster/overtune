@@ -13,7 +13,7 @@ Built in phases; each one is playable before the next begins.
 | 1 | World and camera | **Done** |
 | 2 | Hotbar and basic powers | **Done** |
 | 3 | People and tribes | **Done** |
-| 4 | More races and civilizations | Next |
+| 4 | More races and civilizations | **Done** |
 | 5 | Creatures, disasters, history | |
 | 6 | Guided intro and sandbox polish | |
 | 7 | Detail conversion and first person | |
@@ -32,7 +32,17 @@ The world is drawn to look real rather than painted:
 - **Trees and rocks:** oaks, ashes, pines, twisted swamp trees, dead trees and bushes grown with ez-tree, with photo bark and leaves; boulders from photo scans. Further out, each tree is a card drawn from its own model, so the forest reads the same at every distance, and the cards cast tree-shaped shadows.
 - **Buildings:** houses assembled from the Medieval Village kit, with normal maps and open shutters; tents, roundhouses, granaries, pens, standing stones, wells, smithies, windmills, markets, chapels, temples, keeps, palisades and stone walls made in code and dressed in photo textures (thatch, daub, bark, planks, stone, slate, cobbles, hide).
 
-### Towns and kingdoms (latest)
+### Phase 4 adds (latest)
+
+- **Four peoples:** humans, elves, dwarves and orcs, each placed with its own power. Each lives longer or shorter (elves about three times a human life, dwarves twice, orcs less), has children faster or slower, prefers its own land (elves the forests, dwarves hills and mountains, orcs the badlands and plains), is better or worse at kinds of work (dwarves quarry best, orcs and elves hunt best), and has names in its own language.
+- **Their own towns:** humans lay out a square with streets and rings of lanes; elves scatter their houses through the woods with no streets, clear no trees and build no walls; dwarves build on a straight grid of streets with square ring roads; orcs pack their huts round the fire and build palisades of spiked stakes instead of stone walls.
+- **Their own buildings:** elves build round white houses under curved green spires, houses in the trees, colonnaded temples and palaces of slender towers; dwarves build squat stone houses under low slate roofs, great halls under glowing runes, forges, stepped temples, and thick square towers and walls; orcs live in hide yurts and long halls on ribs of bone, gather at totem circles round war fires, and keep their warlords in stake forts. Anything without its own model uses the human one.
+- **Their own looks:** elves are tall, slim and fair, dwarves short, broad and bearded, orcs tall, heavy and green, each dressed in its own colours.
+- **How the peoples feel about one another:** each pair has an opinion score, starting from the old grudges (elves and orcs hate each other; dwarves and humans get along). Trade between peoples warms it; crowded borders sour it. Changes of mood go into the chronicle. People join only a settlement of their own kind or a friendly people, and a city takes vassals only of its own kind or friends.
+- **Rulers with a character:** each new ruler has ambition, greed, piety and cruelty, leaning by people (orc warlords run cruel). Ambition sends out more new settlements and reaches further for vassals; greed takes more tribute; piety fills the shrines; cruelty drives the hungry away and angers the neighbours. Hover a building to see its ruler and how its people feel about the others.
+- **The three ages:** the world moves from the tribal age through the early kingdom age to the medieval age as its most advanced people does, shown beside the date.
+
+### Towns and kingdoms
 
 - **Planned towns:** from the village on, a settlement lays out a square and main streets heading toward its neighbours and open land, bending round steep ground; lanes branch off as it grows. Houses stand on plots along the streets with their doors on the street, and builders level each plot on a slope. Civic buildings take the square and the main street, workshops the main streets, farmsteads the edge with a patchwork of fields around them, and camps for timber, stone and fish go out where those are found. Towns cobble their square and main streets; cities their lanes too.
 - **Roads between places:** tracks are found over the easiest ground to the nearest neighbours.
@@ -138,7 +148,7 @@ vendor/       three.js
 tests/        Simulation tests
 ```
 
-The village buildings are assembled ahead of time: `tools/pack-buildings/pack.mjs` places the Medieval Village kit's 2 m wall, corner, door, window, roof and chimney pieces on its grid to make each house, joins the pieces per material, simplifies them, keeps the normal maps, shrinks the textures, and writes them into one embedded glTF file. `tools/pack-buildings/view.html` shows them side by side. The other buildings are made in code (`src/render/structures.js`) and dressed with Poly Haven textures that `tools/pack-structures/pack.mjs` packs into `assets/structures.json`.
+The village buildings are assembled ahead of time: `tools/pack-buildings/pack.mjs` places the Medieval Village kit's 2 m wall, corner, door, window, roof and chimney pieces on its grid to make each house, joins the pieces per material, simplifies them, keeps the normal maps, shrinks the textures, and writes them into one embedded glTF file. `tools/pack-buildings/view.html` shows them side by side. The other buildings, and every elf, dwarf and orc building, are made in code (`src/render/structures.js`, `src/render/raceStructures.js`) and dressed with Poly Haven textures that `tools/pack-structures/pack.mjs` packs into `assets/structures.json`.
 
 The trees are grown ahead of time: `tools/bake-trees/bake.cjs` opens `bake.html` in headless Chromium, grows each tree listed in `specs.json` with ez-tree (fewer, larger leaf cards than its presets, about 2,000 triangles a tree) and exports them as a GLB. `tools/pack-nature/pack.mjs` adds three Poly Haven boulders (simplified to a few hundred triangles, keeping their colour and normal maps) and the grass, ferns and flowers from the old pack, and writes `assets/nature.gltf.json`. `tools/pack-ground/pack.mjs` evens out the large blotches in the ground photos, so their tiling is hard to see, and writes them with their normal maps and mean colours into `assets/ground.json`.
 
@@ -154,6 +164,6 @@ After changing any file the game loads, run `npm run stamp`. It adds a hash of e
 npm test
 ```
 
-Runs the simulation tests under Node (no dependencies to install): determinism, ocean edges, biome coverage, sliders, blank ocean, volcanoes, lakes, save round trips and the clock; shaping, fire, rain, regrowth and creatures; and camps forming, working, building, becoming villages, splitting, starving, losing homes to fire and flood, and saving.
+Runs the simulation tests under Node (no dependencies to install): determinism, ocean edges, biome coverage, sliders, blank ocean, volcanoes, lakes, save round trips and the clock; shaping, fire, rain, regrowth and creatures; camps forming, working, building, becoming villages, splitting, starving, losing homes to fire and flood, and saving; and the four peoples' lifespans, names, opinions, rulers and layouts.
 
 See [CREDITS.md](CREDITS.md) for third-party code and fonts.

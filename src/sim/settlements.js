@@ -25,7 +25,7 @@
 // (home, task, act, carry), so saving needs nothing extra.
 import { Biome } from './biomes.js';
 import { Surface } from './world.js';
-import { RACES, raceOf, placeNameFor, opinion, shiftOpinion, rollTraits, describeTraits } from './races.js';
+import { RACES, raceOf, placeNameFor, opinion, shiftOpinion, relaxOpinions, rollTraits, describeTraits } from './races.js';
 import { DAYS_PER_YEAR, describeDate } from './simulation.js';
 import { spawnCreature, walkable, killWhere, personName } from './life.js';
 import { naturalFlora } from './terraform.js';
@@ -1820,6 +1820,7 @@ export class SettlementSystem {
     const rand = this.rand;
     if (world.day % 3 === 0) this.gather(world, sim);
     if (!world.settlements.length) return;
+    if (world.day % DAYS_PER_YEAR === 0) relaxOpinions(world);
     rebuildWallMask(world);
     const byHome = new Map();
     for (const c of world.creatures) {
@@ -2025,7 +2026,7 @@ export class SettlementSystem {
     if (!near.length) return;
     let traded = 0;
     for (const o of near) {
-      if ((o.race ?? 'human') !== (s.race ?? 'human')) shiftOpinion(world, s.race, o.race, 0.25 * (1.2 - trait(s, 'greed') * 0.4), sim);
+      if ((o.race ?? 'human') !== (s.race ?? 'human')) shiftOpinion(world, s.race, o.race, 0.08 * (1.2 - trait(s, 'greed') * 0.4), sim);
       for (const k of ['food', 'wood', 'stone']) {
         const mine = s[k] / Math.max(1, s.pop);
         const theirs = o[k] / Math.max(1, o.pop);
@@ -2133,8 +2134,9 @@ export class SettlementSystem {
     if (wish) return wish;
     // Better homes, a few at a time, when stores allow.
     const below = UPGRADE_BELOW[Math.max(0, rank)];
-    const old = s.buildings.some((b) => b.built >= 1 && BUILDINGS[b.type].grade !== undefined && BUILDINGS[b.type].grade < below);
-    if (old && s.wood > 50) return pick();
+    const old = s.buildings.some((b) => b.built >= 1 && BUILDINGS[b.type].grade !== undefined && !BUILDINGS[b.type].keep && BUILDINGS[b.type].grade < below);
+    // Not many more homes than people need, even when rebuilding.
+    if (old && s.wood > 50 && homes < pop * 1.5 + 10) return pick();
     return null;
   }
 
@@ -2289,7 +2291,7 @@ export class SettlementSystem {
       if (d > reach) continue;
       const crowd = 1 - d / reach;
       const temper = trait(s, 'cruelty') * 1.2 + trait(s, 'ambition') * 0.6 - 0.75;
-      shiftOpinion(world, mine, o.race, -crowd * (0.6 + temper) * 1.5, sim);
+      shiftOpinion(world, mine, o.race, -crowd * (0.6 + temper), sim);
     }
   }
 

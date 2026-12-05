@@ -3,7 +3,7 @@
 import { $, el, toast, showModal, hideModal, topModal } from './dom.js';
 import { POWERS, POWER_BY_KEY, DEFAULT_HOTBAR, ICONS } from '../game/powers.js';
 
-const SLOTS_KEY = 'genesis.hotbar';
+const SLOTS_KEY = 'genesis.hotbar.2';
 const SIZES_KEY = 'genesis.brush';
 
 function load(key, fallback) {

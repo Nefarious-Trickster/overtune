@@ -9,6 +9,7 @@ import { Surface } from '../sim/world.js';
 import { SPECIES, populationCounts } from '../sim/life.js';
 import { BUILDINGS, TIERS, Tier, buildingAt, settlementAt, settlementById, describeTask, housing, growthNeeds, isTended } from '../sim/settlements.js';
 import { DAYS_PER_YEAR } from '../sim/simulation.js';
+import { RACES, raceOf, opinion, moodOf, describeTraits } from '../sim/races.js';
 
 const COMPASS = ['easterly', 'south-easterly', 'southerly', 'south-westerly', 'westerly', 'north-westerly', 'northerly', 'north-easterly'];
 
@@ -118,7 +119,7 @@ export class Hud {
   update(dt) {
     const w = this.view.world;
     if (!w || !this.sim) return;
-    const date = `${describeDate(w.day).text} · ${windWords(w.wind)}`;
+    const date = `${describeDate(w.day).text}${w.era ? ` · ${w.era}` : ''} · ${windWords(w.wind)}`;
     if (date !== this.lastDate) {
       $('hud-date').textContent = date;
       this.lastDate = date;
@@ -177,8 +178,16 @@ export class Hud {
       rows.push(['Once home to', `${s.peak} people`]);
     } else {
       const chief = w.creatures.find((c) => c.id === s.leader);
-      rows.push(['People', `${s.pop} of ${housing(s)} homes`]);
-      if (chief) rows.push([stage.title, chief.name]);
+      const race = raceOf(s);
+      rows.push(['People', `${s.pop} ${s.pop === 1 ? race.name.toLowerCase() : race.plural.toLowerCase()}, ${housing(s)} homes`]);
+      if (chief) {
+        const traits = s.ruler?.id === chief.id ? describeTraits(s.ruler.traits) : '';
+        rows.push([stage.title, `${chief.name}${traits ? `, ${traits}` : ''}`]);
+      }
+      // How this people feels about the others it shares the world with.
+      const others = new Set(w.settlements.filter((o) => o.settled && o.tier !== Tier.RUIN).map((o) => o.race ?? 'human'));
+      others.delete(race.key);
+      if (others.size) rows.push(['Toward others', [...others].map((r) => `${RACES[r].plural} ${moodOf(opinion(w, race.key, r))}`).join(', ')]);
       const days = s.food / Math.max(1, s.pop);
       rows.push(['Food', s.famine ? 'None: famine' : days > 300 ? 'Plenty' : days > 90 ? 'Enough' : days > 30 ? 'Running low' : 'Almost gone']);
       rows.push(['Wood', String(Math.floor(s.wood))]);
@@ -230,7 +239,7 @@ export class Hud {
       const sp = SPECIES[near.species];
       const years = Math.floor(near.age / DAYS_PER_YEAR);
       const doing = describeTask(near) ?? ({ wander: 'Wandering', flee: 'Fleeing', chase: 'Hunting' }[near.state] ?? 'Resting');
-      const rows = [['Kind', sp.name], ['Age', years < 1 ? 'Newborn' : `${years} ${years === 1 ? 'year' : 'years'}`], ['Doing', near.pause > 0 && !near.task ? 'Resting' : doing]];
+      const rows = [['Kind', near.species === 'human' ? raceOf(near).name : sp.name], ['Age', years < 1 ? 'Newborn' : `${years} ${years === 1 ? 'year' : 'years'}`], ['Doing', near.pause > 0 && !near.task ? 'Resting' : doing]];
       if (near.species === 'human') {
         const home = near.home ? settlementById(w, near.home) : null;
         rows.splice(1, 0, ['Home', home ? home.name : 'None, wandering']);
