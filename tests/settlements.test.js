@@ -383,8 +383,8 @@ test('a sheep pen is stocked, its flock breeds no further than the pen holds, an
   const flock = w.creatures.filter((o) => o.pen === pen.id);
   assert.ok(flock.length >= 2, `flock ${flock.length}`);
   assert.ok(flock.length <= 8);
-  // Kept sheep stay near the pen, or with their shepherd.
-  for (const o of flock) assert.ok(o.lead !== undefined || Math.hypot(o.x - pen.x, o.z - pen.z) < 4, 'a sheep strayed');
+  // Kept sheep stay near the pen, with their shepherd, or are on their way back to the pen.
+  for (const o of flock) assert.ok(o.lead !== undefined || Math.hypot(o.x - pen.x, o.z - pen.z) < 4 || Math.hypot(o.tx - pen.x, o.tz - pen.z) < 3, 'a sheep strayed');
   people.removeBuilding(w, sim, s, pen);
   assert.equal(w.creatures.filter((o) => o.pen === pen.id).length, 0);
 });

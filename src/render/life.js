@@ -243,9 +243,15 @@ function chooseClip(c, t, model) {
     if (c.carry && clips.carry) return ['carry', k];
     return [clips.walk ? 'walk' : 'idle', c.state === 'chase' ? Math.max(1.4, k) : k];
   }
-  // At work, or resting by the fire: the settlement says which.
+  // At work, sitting or talking: the settlement says which.
   if (c.act && clips[c.act]) {
     t.restClip = null;
+    // A long stint at work has its breathers: straighten up a moment, now and then.
+    if (c.act === 'work' && clips.idle) {
+      if ((t.rest + (c.seed % 20)) % 20 > 16) return ['idle', 1];
+    }
+    // Talkers take turns: listen a while, then talk.
+    if (c.act === 'chat' && clips.idle && (t.rest + (c.seed % 12)) % 12 > 7) return ['idle', 1];
     return [c.act, 1];
   }
   // Standing still: pick something to do, and keep at it for a while.

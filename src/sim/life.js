@@ -180,8 +180,9 @@ export class LifeSystem {
     let az = c.z;
     let roam = sp.roam;
     if (c.pen !== undefined && c.px !== undefined) {
+      // Only someone still minding this flock leads it.
       const lead = c.lead !== undefined ? this.lookup(world, c.lead) : null;
-      if (lead) {
+      if (lead && lead.task?.pen === c.pen) {
         ax = lead.x;
         az = lead.z;
         roam = 2.6;
@@ -235,6 +236,10 @@ export class LifeSystem {
           c.tx = prey.x;
           c.tz = prey.z;
         }
+      }
+      if (c.pen !== undefined && c.px !== undefined && (c.lead === undefined || this.lookup(world, c.lead)?.task?.pen !== c.pen) && (c.tx - c.px) ** 2 + (c.tz - c.pz) ** 2 > 9) {
+        // Let go far from the pen: head back to it, not on to where the shepherd was.
+        this.pickTarget(world, c, sp);
       }
       if (c.pause > 0) {
         c.pause -= move;

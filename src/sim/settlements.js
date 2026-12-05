@@ -152,9 +152,67 @@ const YIELD = { deer: 230, sheep: 170 };
  * What a day away at work brings home, walking there and back included, so
  * a farther field costs time and not food. In person-days of food, or loads.
  */
-const PER_DAY = { forage: 4.2, fish: 5, farm: 7.5, wood: 3.6, stone: 2.4 };
-/** Days spent working once there. */
-const WORK_DAYS = { forage: 2, fish: 2.5, farm: 3, wood: 2.5, stone: 3, build: 3, idle: 3, play: 3, tend: 4, home: 5, visit: 2.5, herd: 4 };
+const PER_DAY = { forage: 4.4, fish: 5.2, farm: 7.9, wood: 3.8, stone: 2.5 };
+/**
+ * Days spent at a thing once there. A walk to the fields takes days, so people stay
+ * on a while: a stint in the fields, an evening on the tavern bench, a good rest at home.
+ */
+const WORK_DAYS = { forage: 28, fish: 32, farm: 38, wood: 28, stone: 32, build: 28, idle: 22, play: 22, tend: 38, home: 26, visit: 26, herd: 24 };
+
+/**
+ * Benches about the places people gather: logs round the fire, benches by the well,
+ * the fountain and the tavern door. Each seats two. [x, z, facing] for the middle of each,
+ * where the facing is the way its sitters look.
+ */
+export function benchesOf(b) {
+  const out = [];
+  const ring = (n, r, face, a0 = 0.4) => {
+    for (let k = 0; k < n; k++) {
+      const a = a0 + (k / n) * Math.PI * 2;
+      const x = b.x + Math.sin(a) * r;
+      const z = b.z + Math.cos(a) * r;
+      out.push([x, z, face === 'in' ? a + Math.PI : a]);
+    }
+  };
+  const rot = b.rot ?? 0;
+  switch (b.type) {
+    case 'campfire':
+      ring(4, 1.2, 'in');
+      break;
+    case 'well':
+      ring(2, radiusOf(b) + 1.05, 'in', rot + Math.PI / 2);
+      break;
+    case 'fountain':
+      ring(4, radiusOf(b) + 1.0, 'in', rot + Math.PI / 4);
+      break;
+    case 'tavern':
+    case 'market': {
+      // Either side of the door, looking out on the street.
+      const r = radiusOf(b) + 0.45;
+      for (const side of [-1, 1]) {
+        const x = b.x + Math.sin(rot) * r + Math.cos(rot) * side * 1.05;
+        const z = b.z + Math.cos(rot) * r - Math.sin(rot) * side * 1.05;
+        out.push([x, z, rot]);
+      }
+      break;
+    }
+  }
+  return out;
+}
+
+/** Each place to sit on those benches: [x, z, facing, key]. */
+export function seatsOf(b) {
+  const out = [];
+  benchesOf(b).forEach(([x, z, f], k) => {
+    for (const side of [-1, 1]) {
+      out.push([x + Math.cos(f) * side * 0.17, z - Math.sin(f) * side * 0.17, f, `${Math.round(b.x * 10)},${Math.round(b.z * 10)}:${k * 2 + (side + 1) / 2}`]);
+    }
+  });
+  return out;
+}
+
+/** Where people have gathered to talk, standing: by settlement id. Not saved: it is gone in a moment. */
+const GROUP_R = 0.42;
 /** Harvest by season: spring, summer, autumn, winter. */
 const FORAGE_SEASON = [0.8, 1.1, 1.25, 0.35];
 const FARM_SEASON = [0.55, 0.9, 1.6, 0.12];
@@ -425,6 +483,7 @@ const VISIT_WORDS = {
   well: 'Drawing water',
   fountain: 'Chatting by the fountain',
   square: 'Sitting in the square',
+  fire: 'Sitting by the fire',
 };
 
 /** A readable phrase for what a person is doing. */
@@ -443,7 +502,8 @@ export function describeTask(c) {
     case 'tend': return TEND_WORDS[t.what] ?? 'At work';
     case 'play': return 'Playing';
     case 'home': return 'At home';
-    case 'visit': return VISIT_WORDS[t.what] ?? 'Out and about';
+    case 'visit': return t.seat && t.phase === 'work' && t.what !== 'fire' ? `Sitting by the ${t.what}` : VISIT_WORDS[t.what] ?? 'Out and about';
+    case 'idle': return t.gx !== undefined && t.phase === 'work' ? 'Talking with neighbours' : 'Resting';
     case 'move': return 'Travelling to a new home';
     default: return 'Resting';
   }
@@ -1446,12 +1506,28 @@ export class SettlementSystem {
           continue;
         }
         t.phase = 'work';
-        c.pause = (WORK_DAYS[t.kind] ?? 2) * (t.kind === 'home' ? 0.6 + this.rand() * 0.9 : 1);
+        c.pause = t.short ? 1 : (WORK_DAYS[t.kind] ?? 2) * (0.6 + this.rand() * 0.9);
         // Home: indoors, out of sight, until they next go out.
         if (t.kind === 'home') c.inside = true;
-        c.act = t.kind === 'play' ? (this.rand() < 0.5 ? 'cheer' : 'idle') : t.kind === 'idle' ? (this.rand() < 0.25 ? 'cheer' : 'idle') : 'work';
-        if (t.kind === 'idle' || t.kind === 'play') c.dir = this.rand() * Math.PI * 2;
+        if (t.kind === 'tend') {
+          const b = settlementById(world, c.home)?.buildings.find((o) => o.type === t.what && Math.abs(o.x - t.fx) < 0.01 && Math.abs(o.z - t.fz) < 0.01);
+          if (b) b.tended = world.day;
+        }
+        c.act = t.kind === 'play' ? (this.rand() < 0.5 ? 'cheer' : 'idle') : t.kind === 'idle' || t.kind === 'visit' ? 'chat' : 'work';
+        if (t.seat) {
+          // On the bench, side by side, looking out.
+          c.x = t.x;
+          c.z = t.z;
+          c.dir = t.face;
+          c.act = this.rand() < 0.55 ? 'sitchat' : 'sit';
+          c.pause *= 1.3;
+        } else if (t.gx !== undefined) {
+          // In a knot of people, facing the middle of it.
+          c.dir = Math.atan2(t.gx - c.x, t.gz - c.z);
+        } else if (t.kind === 'play') c.dir = this.rand() * Math.PI * 2;
         else if (t.fx !== undefined) c.dir = Math.atan2(t.fx - c.x, t.fz - c.z);
+        // Drawing water or praying: a short stop, standing.
+        if (t.kind === 'visit' && !t.seat && t.gx === undefined) c.act = t.what === 'chapel' || t.what === 'temple' ? 'idle' : 'chat';
       } else if (t.phase === 'return') {
         const s = settlementById(world, c.home);
         if (s && c.carry) {
@@ -1540,10 +1616,20 @@ export class SettlementSystem {
       case 'herd': {
         // Back at the pen, or done grazing: the flock goes in, with milk and wool.
         const pen = s.buildings.find((o) => o.id === t.pen);
-        for (const o of world.creatures) if (o.pen === t.pen && o.lead === c.id) o.lead = undefined;
         if (pen) pen.tended = world.day;
         const flock = pen ? world.creatures.filter((o) => o.pen === pen.id).length : 0;
-        this.goHome(world, c, t.home ? null : { food: flock * 0.9 * away * (0.85 + rand() * 0.3) });
+        if (pen && !t.home) {
+          // Done grazing: the milk and wool go to the stores, and the flock is walked home.
+          s.food += flock * 0.9 * away * (0.85 + rand() * 0.3);
+          const [x, z] = doorOf(pen, 0.4);
+          if (walkable(world, x, z)) {
+            this.send(world, c, 'herd', x, z, { pen: pen.id, fx: pen.x, fz: pen.z, home: true });
+            c.task.short = true;
+            return;
+          }
+        }
+        for (const o of world.creatures) if (o.pen === t.pen && o.lead === c.id) o.lead = undefined;
+        this.goHome(world, c, null);
         return;
       }
       case 'tend': {
@@ -2515,8 +2601,8 @@ export class SettlementSystem {
     const house = c.house !== undefined ? s.buildings.find((b) => b.id === c.house && b.built >= 1) : null;
     if (!isAdult(c)) {
       // Children play about their own door or in the square, and go home in between.
-      if (house && rand() < 0.35) return this.goIn(world, c, house);
-      const base = house && rand() < 0.5 ? house : null;
+      if (house && (rand() < 0.35 || dist2(house, c.x, c.z) > 64)) return this.goIn(world, c, house);
+      const base = house && rand() < 0.85 ? house : null;
       const a = rand() * Math.PI * 2;
       const r = base ? radiusOf(base) + 0.6 + rand() * 1.4 : 0.8 + rand() * 2.5;
       const x = (base ?? s).x + Math.cos(a) * r;
@@ -2528,7 +2614,21 @@ export class SettlementSystem {
     const foodDays = s.food / Math.max(1, s.pop);
     const open = [];
     s.buildings.forEach((b, k) => (b.built < 1 || b.upgrade) && open.push(k));
-    const site = open.length ? open[Math.floor(rand() * open.length)] : -1;
+    // Of a few, the nearest: people work near where they are.
+    const near = (list, at) => {
+      let best = -1;
+      let bd = Infinity;
+      for (let k = 0; k < Math.min(3, list.length); k++) {
+        const j = list[Math.floor(rand() * list.length)];
+        const d = dist2(at(j), c.x, c.z);
+        if (d < bd) {
+          bd = d;
+          best = j;
+        }
+      }
+      return best;
+    };
+    const site = open.length ? near(open, (k) => s.buildings[k]) : -1;
     const def = s.wants ? BUILDINGS[s.wants] : null;
     // Pens whose flock wants taking out to graze, or filling.
     const pens = s.buildings.filter((b) => b.type === 'pen' && b.built >= 1);
@@ -2545,7 +2645,7 @@ export class SettlementSystem {
       build: site < 0 ? 0 : hungry ? 0.2 : 3 + Math.min(2, open.length - 1),
       tend: hungry ? 0 : Math.min(2.5, idle.length * 1.2),
       herd: Math.min(2, pens.filter((b) => b.wantsHerd).length * 0.8),
-      rest: c.age > elderAge(c) ? 2.5 : 0.5,
+      rest: c.age > elderAge(c) ? 3.5 : hungry ? 0.4 : 1.4,
     };
     let sum = 0;
     for (const k in weights) sum += weights[k];
@@ -2593,7 +2693,7 @@ export class SettlementSystem {
       job = 'wood';
     }
     if (job === 'tend' && idle.length) {
-      const b = idle.reduce((p, q) => ((p.tended ?? -1e9) <= (q.tended ?? -1e9) ? p : q));
+      const b = idle.reduce((p, q) => (dist2(p, c.x, c.z) <= dist2(q, c.x, c.z) ? p : q));
       const [dx, dz] = doorOf(b, 0.3);
       const x = dx + (rand() - 0.5) * 0.4;
       const z = dz + (rand() - 0.5) * 0.4;
@@ -2609,6 +2709,8 @@ export class SettlementSystem {
     if (job === 'stone' && this.findWork(world, s, c, 'stone', range + 10, rand)) return;
     // Time off: a visit to the tavern, the market, the chapel or the well; the old sit in the square; most go home.
     const elder = c.age > elderAge(c);
+    if (rand() < (elder ? 0.55 : 0.4) && this.sitDown(world, s, c, rand)) return;
+    if (rand() < 0.45 && this.joinGroup(world, s, c, rand)) return;
     const haunts = s.buildings.filter((b) => b.built >= 1 && VISIT_WORDS[b.type]);
     if (haunts.length && rand() < (elder ? 0.45 : 0.3)) {
       const b = haunts[Math.floor(rand() * haunts.length)];
@@ -2623,8 +2725,57 @@ export class SettlementSystem {
     const rr = 0.9 + rand() * (1.5 + Math.sqrt(s.pop) * 0.5);
     const x = s.x + Math.cos(a) * rr;
     const z = s.z + Math.sin(a) * rr;
+    if (this.joinGroup(world, s, c, rand, x, z)) return;
     if (walkable(world, x, z)) this.send(world, c, 'idle', x, z);
     else c.pause = 1;
+  }
+
+  /** A free seat on a bench by the fire, the well, the fountain or the tavern. */
+  sitDown(world, s, c, rand) {
+    const taken = (this.seats ??= new Map());
+    if (taken.size > 4000) for (const [k, d] of taken) if (d < world.day) taken.delete(k);
+    const places = s.buildings.filter((b) => b.built >= 1 && (b.type === 'campfire' || b.type === 'well' || b.type === 'fountain' || b.type === 'tavern' || b.type === 'market'));
+    if (!places.length) return false;
+    // Near home first, and where others already sit.
+    for (let k = 0; k < 3; k++) {
+      const b = places[Math.floor(rand() * places.length)];
+      const seats = seatsOf(b).filter(([x, z, , key]) => !(taken.get(key) >= world.day) && walkable(world, x, z));
+      if (!seats.length) continue;
+      const [x, z, face, key] = seats[Math.floor(rand() * seats.length)];
+      const what = b.type === 'campfire' ? 'fire' : b.type;
+      this.send(world, c, 'visit', x, z, { what, seat: key, face, fx: b.x, fz: b.z });
+      // Held for the walk there and the sitting.
+      taken.set(key, world.day + Math.hypot(x - c.x, z - c.z) / 0.5 + WORK_DAYS.visit * 2.2 + 2);
+      return true;
+    }
+    return false;
+  }
+
+  /** Stand and talk with others who have stopped nearby, or start a knot of people for others to join. */
+  joinGroup(world, s, c, rand, x0 = null, z0 = null) {
+    const groups = ((this.groups ??= new Map()).get(s.id) ?? []).filter((g) => g.until >= world.day && g.n < 6);
+    this.groups.set(s.id, groups);
+    let g = groups.length && (x0 === null || rand() < 0.7) ? groups[Math.floor(rand() * groups.length)] : null;
+    if (!g) {
+      if (x0 === null) {
+        // Somewhere open near the middle: the square, or beside the fire.
+        const a = rand() * Math.PI * 2;
+        const r = 1.8 + rand() * (1.2 + Math.sqrt(s.pop) * 0.35);
+        x0 = s.x + Math.cos(a) * r;
+        z0 = s.z + Math.sin(a) * r;
+        if (!walkable(world, x0, z0) || buildingAt(world, x0, z0)) return false;
+      }
+      g = { x: x0, z: z0, n: 0, until: world.day + WORK_DAYS.idle * 2.5 };
+      groups.push(g);
+    }
+    // Round the middle, a little apart from the others.
+    const a = rand() * Math.PI * 2;
+    const x = g.x + Math.sin(a) * GROUP_R;
+    const z = g.z + Math.cos(a) * GROUP_R;
+    if (!walkable(world, x, z)) return false;
+    g.n++;
+    this.send(world, c, 'idle', x, z, { gx: g.x, gz: g.z });
+    return true;
   }
 
   /** Home, through the front door. */
@@ -2640,7 +2791,11 @@ export class SettlementSystem {
   findFood(world, s, c, range, rand) {
     // Fields first, then game, then the wild.
     if (s.fields.length && rand() < 0.75) {
-      const f = s.fields[Math.floor(rand() * s.fields.length)];
+      let f = s.fields[Math.floor(rand() * s.fields.length)];
+      for (let k = 0; k < 2; k++) {
+        const g = s.fields[Math.floor(rand() * s.fields.length)];
+        if (dist2(g, c.x, c.z) < dist2(f, c.x, c.z)) f = g;
+      }
       const x = f.x + 0.2 + rand() * 2.6;
       const z = f.z + 0.2 + rand() * 2.6;
       if (walkable(world, x, z)) {

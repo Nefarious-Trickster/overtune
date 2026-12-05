@@ -10,7 +10,7 @@ import { assetUrl } from '../build.js';
 import { loadEmbeddedGltf } from './embedded.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { litMaterial } from './materials.js';
-import { BUILDINGS, Tier, TIERS, bannerOf, rankOf, radiusOf } from '../sim/settlements.js';
+import { BUILDINGS, Tier, TIERS, bannerOf, rankOf, radiusOf, benchesOf } from '../sim/settlements.js';
 import { buildStructures, loadStructureTextures, MILL_HUB } from './structures.js';
 import { sharedUniforms } from './shaders.js';
 import { hash2 } from '../sim/rng.js';
@@ -231,6 +231,32 @@ function blockGeometry([w, d, wall, roof, stone]) {
   return mergeGeometries(parts);
 }
 
+/** Seat height, and how far behind the sitter's feet the seat is, in world units. */
+export const SEAT_H = 0.155;
+export const SEAT_BACK = 0.06;
+
+/** A plank bench for two, its sitters looking along +z. */
+function benchGeometry() {
+  const parts = [];
+  const seat = new THREE.BoxGeometry(0.5, 0.025, 0.12);
+  seat.translate(0, SEAT_H - 0.0125, -SEAT_BACK);
+  parts.push(coloured(seat, '#8c6a46', 0.15));
+  for (const x of [-0.2, 0.2]) {
+    const leg = new THREE.BoxGeometry(0.03, SEAT_H - 0.025, 0.1);
+    leg.translate(x, (SEAT_H - 0.025) / 2, -SEAT_BACK);
+    parts.push(coloured(leg, '#6a4e34', 0.15));
+  }
+  return mergeGeometries(parts);
+}
+
+/** A log rolled up to the fire to sit on. */
+function logGeometry() {
+  const log = new THREE.CylinderGeometry(0.075, 0.085, 0.56, 7);
+  log.rotateZ(Math.PI / 2);
+  log.translate(0, SEAT_H - 0.075, -SEAT_BACK);
+  return coloured(log, '#6b4c33', 0.25);
+}
+
 // ---------------------------------------------------------------- batches
 
 /** One instanced mesh that grows as needed. */
@@ -316,6 +342,8 @@ export class SettlementView {
     this.tents = new Batch(tentGeometry(), simple);
     this.hearths = new Batch(hearthGeometry(), simple);
     this.lumber = new Batch(lumberGeometry(), simple);
+    this.benches = new Batch(benchGeometry(), simple);
+    this.logs = new Batch(logGeometry(), simple);
     this.blocks = {};
     for (const [k, b] of Object.entries(BLOCKS)) this.blocks[k] = new Batch(blockGeometry(b), simple);
     /** Per model (kit house or one made in code): { height, full: [Batch], clipped: [Batch] }. */
@@ -364,7 +392,7 @@ export class SettlementView {
   }
 
   allBatches() {
-    const all = [this.tents, this.hearths, this.lumber, ...Object.values(this.blocks)];
+    const all = [this.tents, this.hearths, this.lumber, this.benches, this.logs, ...Object.values(this.blocks)];
     for (const k of Object.values(this.kit)) all.push(...k.full, ...k.clipped);
     return all;
   }
@@ -517,6 +545,11 @@ export class SettlementView {
         if (d2 > FAR * FAR) continue;
         const near = d2 < NEAR * NEAR;
         const y = this.groundUnder(b.x, b.z, radiusOf(b) * 0.75) - 0.04;
+        if (!ruin && b.built >= 1 && d2 < NEAR * NEAR) {
+          // Logs round the fire, benches by the well, the fountain and the tavern door.
+          const seats = b.type === 'campfire' ? this.logs : this.benches;
+          for (const [x, z, rot] of benchesOf(b)) jobs.push([seats, { x, z, rot }, this.view.data.heightAt(x, z), 1]);
+        }
         if (b.type === 'campfire') {
           jobs.push([this.hearths, b, y, 1]);
           if (!ruin && d2 < NEAR * NEAR * 2) hearthFires.push({ x: b.x, y: y + 0.05, z: b.z, size: 1 });

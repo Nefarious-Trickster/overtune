@@ -76,6 +76,31 @@
     "Death01",
     16,
     false
+   ],
+   "sit": [
+    "Sitting_Idle_Loop",
+    12
+   ],
+   "chat": [
+    "Idle_Talking_Loop",
+    12
+   ],
+   "sitchat": [
+    "Sitting_Talking_Loop",
+    12
+   ],
+   "sword": [
+    "Sword_Attack",
+    24
+   ],
+   "guard": [
+    "Sword_Idle",
+    12
+   ],
+   "hurt": [
+    "Hit_Chest",
+    20,
+    false
    ]
   }
  },
