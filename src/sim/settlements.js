@@ -27,7 +27,7 @@ import { Biome } from './biomes.js';
 import { Surface } from './world.js';
 import { RACES, raceOf, placeNameFor, opinion, shiftOpinion, relaxOpinions, rollTraits, describeTraits } from './races.js';
 import { DAYS_PER_YEAR, describeDate } from './simulation.js';
-import { spawnCreature, walkable, killWhere, personName } from './life.js';
+import { spawnCreature, walkable, killWhere, personName, capOf } from './life.js';
 import { naturalFlora } from './terraform.js';
 import { STREET_HALF, levelGround, traceStreet, paveStreet, plotsAlong, wallLine, gatesOn, distToWall, inTerritory, buildable, findRoad, cellsToPoints, routeThrough, nearestOnStreets, slopeAt, clearLine, rebuildWallMask, crossesWall, gateRoute } from './townplan.js';
 
@@ -99,6 +99,8 @@ export const RULES = {
   tended: 16,
   /** Ruins crumble away after this long. */
   ruinYears: 14,
+  /** Cells of dry land for each person the world can carry. */
+  landPerPerson: 180,
   /** A city or kingdom rules settlements this many cells away. */
   realmReach: 380,
 };
@@ -372,6 +374,12 @@ function setFree(o) {
 }
 
 /** How far people go to work: further as the place grows past its walls. */
+/** About how many people the world's land can carry: one for every so many cells of dry land. */
+export function peopleCap(world) {
+  capOf(world, { perLand: 1 });
+  return Math.max(300, world.landCells / RULES.landPerPerson);
+}
+
 export function workRange(s) {
   return (TIERS[s.tier] ?? TIERS.camp).range + Math.max(0, Math.sqrt(s.pop ?? 0) - 10) * 0.9;
 }
@@ -1925,13 +1933,24 @@ export class SettlementSystem {
     if (world.day % DAYS_PER_YEAR === 0) relaxOpinions(world);
     rebuildWallMask(world);
     const byHome = new Map();
+    // Kept animals by their owner, for the flocks.
+    const kept = new Map();
     for (const c of world.creatures) {
+      if (c.pen !== undefined && c.owner !== undefined) {
+        let l = kept.get(c.owner);
+        if (!l) kept.set(c.owner, (l = []));
+        l.push(c);
+      }
       if (c.home === undefined || c.home === null) continue;
       let l = byHome.get(c.home);
       if (!l) byHome.set(c.home, (l = []));
       l.push(c);
     }
     const season = Math.floor(describeDate(world.day).dayOfYear / (DAYS_PER_YEAR / 4));
+    // The land feeds only so many: as the world fills, families are smaller.
+    let everyone = 0;
+    for (const l of byHome.values()) everyone += l.length;
+    const room = Math.max(0.04, 1 - (everyone / peopleCap(world)) ** 2);
     for (const s of [...world.settlements]) {
       const people = byHome.get(s.id) ?? [];
       s.pop = people.length;
@@ -1977,7 +1996,9 @@ export class SettlementSystem {
       s.radius = Math.max(stage.radius[0] + Math.sqrt(s.pop) * stage.radius[1], builtReach(s) + 2);
       // Villages and up are planned: streets first (older worlds get theirs now).
       if (rankOf(s) >= 2 && !s.streets) layoutStreets(world, s, rand, sim, this);
-      const count = (t) => s.buildings.reduce((n, b) => n + (b.type === t && b.built >= 1 ? 1 : 0), 0);
+      const standing = {};
+      for (const b of s.buildings) if (b.built >= 1) standing[b.type] = (standing[b.type] ?? 0) + 1;
+      const count = (t) => standing[t] ?? 0;
 
       // Eat, and keep warm.
       s.food -= adults.length * RULES.eatAdult + kids * RULES.eatChild;
@@ -2029,7 +2050,7 @@ export class SettlementSystem {
 
       // Stores only hold so much: food spoils, timber rots, stone is left where it lies.
       // Flocks: lambs in spring, mutton when the pen is full or the stores run low.
-      this.flocks(world, sim, s, season, rand);
+      this.flocks(world, sim, s, season, rand, kept.get(s.id) ?? []);
       s.food = Math.min(s.food, Math.max(600, s.pop * 200) + count('storehouse') * 500 + count('barn') * 400);
       s.wood = Math.min(s.wood, 80 + s.pop * 6 + count('storehouse') * 40);
       s.stone = Math.min(s.stone, stage.stoneCap ? stage.stoneCap + s.pop * 4 : 0);
@@ -2041,7 +2062,7 @@ export class SettlementSystem {
       // Children, when there is food and room.
       const tavern = s.buildings.some((b) => b.type === 'tavern' && b.built >= 1 && isTended(world, b));
       // Town families are smaller than country ones.
-      const births = (RULES.birth * raceOf(s).birth * (count('well') || count('fountain') ? 1.15 : 1) * (tavern ? 1.15 : 1)) / (1 + s.pop / 500);
+      const births = (RULES.birth * room * raceOf(s).birth * (count('well') || count('fountain') ? 1.15 : 1) * (tavern ? 1.15 : 1)) / (1 + s.pop / 500);
       if (foodDays > RULES.birthFood * (1 + Math.max(0, rankOf(s)) * 0.45) && s.pop < homes && kids < adults.length * 1.2 && rand() < adults.length * births) {
         const mother = adults[Math.floor(rand() * adults.length)];
         const child = spawnCreature(world, 'human', mother.x + (rand() - 0.5) * 0.4, mother.z + (rand() - 0.5) * 0.4, rand, { race: s.race ?? 'human' });
@@ -2188,6 +2209,13 @@ export class SettlementSystem {
       s.wants = null;
       return;
     }
+    // Not yet the timber or stone for even the plainest: no need to look for ground.
+    const def = BUILDINGS[type];
+    if (s.wood < def.wood || s.stone < def.stone) {
+      s.wants = type;
+      s.wantsCost = { wood: def.wood, stone: def.stone };
+      return;
+    }
     const site = findSite(world, s, type, rand, sim, this);
     if (!site) {
       s.wants = null;
@@ -2218,9 +2246,10 @@ export class SettlementSystem {
     const pop = s.pop;
     const have = (t) => s.buildings.reduce((n, b) => n + (b.type === t ? 1 : 0), 0);
     const homeTypes = HOMES[Math.max(0, rank)];
-    const pick = () => homeTypes[Math.floor(rand() * homeTypes.length)];
-    // A site that would not fit is not tried again for a while.
+    // A site that would not fit is not tried again for a while: homes after a few days, the rest after a season.
     const blocked = (t) => s.blocked?.[t] !== undefined && day - s.blocked[t] < 90;
+    const roomFor = homeTypes.filter((t) => !(s.blocked?.[t] !== undefined && day - s.blocked[t] < 12));
+    const pick = () => (roomFor.length ? roomFor[Math.floor(rand() * roomFor.length)] : null);
     let wish = null;
     for (const [t, min, max, n, atPop] of WISHES) {
       if (rank < min || rank > max || pop < atPop || blocked(t)) continue;
@@ -2232,7 +2261,7 @@ export class SettlementSystem {
       }
     }
     // Crowded: mostly homes, but the town still gets what its stage needs.
-    if (pop + 1 >= homes) return wish && rand() < 0.35 ? wish : pick();
+    if (pop + 1 >= homes) return wish && (rand() < 0.35 || !roomFor.length) ? wish : pick();
     if (wish) return wish;
     // Better homes, a few at a time, when stores allow.
     const below = UPGRADE_BELOW[Math.max(0, rank)];
@@ -2481,6 +2510,14 @@ export class SettlementSystem {
     c.pause = 0;
     c.act = null;
     c.inside = false;
+    if (world.hurry) {
+      // Running through the years: there at once, with the days the walk would take.
+      c.task.days = Math.hypot(x - c.x, z - c.z) / 0.5;
+      c.x = c.tx = x;
+      c.z = c.tz = z;
+      c.route = null;
+      return;
+    }
     // In a planned place, people keep to the streets.
     const s = settlementById(world, c.home);
     let route = s && rankOf(s) >= 2 ? routeThrough(s, c.x, c.z, x, z) : null;
@@ -2509,9 +2546,9 @@ export class SettlementSystem {
   }
 
   /** Daily: each pen's flock is bred, culled for meat, and wants a shepherd now and then. */
-  flocks(world, sim, s, season, rand) {
+  flocks(world, sim, s, season, rand, owned = null) {
     const pens = s.buildings.filter((b) => b.type === 'pen' && b.built >= 1);
-    const all = world.creatures.filter((o) => o.owner === s.id && o.pen !== undefined);
+    const all = (owned ?? world.creatures).filter((o) => o.owner === s.id && o.pen !== undefined);
     for (const o of all) if (!pens.some((b) => b.id === o.pen)) setFree(o);
     if (!pens.length) return;
     const foodDays = s.food / Math.max(1, s.pop);

@@ -193,3 +193,12 @@ body.at-title #hud { display: none; }
   #inspect { display: none; }
   #minimap { width: 140px; height: 140px; }
 }
+
+/* History: how long to run, and which peoples to start with */
+.checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.checks label, .check-row { display: flex; align-items: center; gap: 7px; cursor: pointer; color: var(--ink); }
+.check-row { margin: 4px 0 2px; }
+.hint-text { color: var(--ink-faint); margin: 0 0 12px; line-height: 1.45; }
+#nw-history small { font-size: 12px; }
+#loading-stop { margin-top: 14px; }
+.field.disabled { opacity: 0.38; pointer-events: none; }

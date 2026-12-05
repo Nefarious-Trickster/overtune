@@ -13,6 +13,8 @@ import { versionOf } from './build.js';
 import { LifeSystem } from './sim/life.js';
 import { SettlementSystem } from './sim/settlements.js';
 import { FireSystem, WeatherSystem, GrowthSystem, syncWind } from './sim/nature.js';
+import { seedPeoples, passYears } from './sim/history.js';
+import { DAYS_PER_YEAR } from './sim/simulation.js';
 
 const TITLE_SEED = 'raven-crown-7031';
 
@@ -154,7 +156,11 @@ WORLD_SIZES.forEach((s, i) => {
 });
 
 function syncNewWorldForm() {
-  const mode = new FormData($('new-form')).get('mode');
+  const f = new FormData($('new-form'));
+  const mode = f.get('mode');
+  // An empty sea has nowhere for history to happen.
+  $('nw-history-row').classList.toggle('disabled', mode === 'blank');
+  $('nw-peoples-row').classList.toggle('disabled', mode === 'blank' || f.get('history') === '0');
   $('nw-sliders').classList.toggle('disabled', mode !== 'custom');
   $('nw-seed-row').classList.toggle('disabled', mode === 'blank');
   $('nw-seed').disabled = mode === 'blank';
@@ -182,12 +188,20 @@ $('new-form').addEventListener('submit', async (e) => {
     mountains: $('nw-mountains').value / 100,
     climate: $('nw-climate').value / 100,
   };
+  const years = params.mode === 'blank' ? 0 : +f.get('history');
+  const races = f.getAll('race');
   if (!(await leaveCurrentWorld())) return;
   hideModal('new-world');
   hideModal('pause');
   showLoading(params.mode === 'blank' ? 'Filling the sea' : 'Shaping the world');
   try {
     const world = await generate(resolveParams(params), setLoading);
+    if (years > 0 && races.length) {
+      // Peoples first, then the years run on before the player sees it.
+      seedPeoples(world, races);
+      world.record('settlement', `The first peoples came to ${world.name}.`);
+      await runHistory(world, years);
+    }
     setLoading(1, 'Laying the ground');
     await nextFrame();
     startGame(world, { slotId: null, isNew: true });
@@ -201,11 +215,81 @@ $('new-form').addEventListener('submit', async (e) => {
 
 // ---------------------------------------------------------------- game
 
+/** A simulation of a world with every system running. */
+function makeSim(world) {
+  const sim = new Simulation(world);
+  sim.systems.push(new LifeSystem(), new SettlementSystem(), new FireSystem(), new WeatherSystem(), new GrowthSystem());
+  return sim;
+}
+
+/**
+ * Run years quickly behind the loading screen, with a way to stop. Uses the game's own
+ * simulation when given one. Resolves to the days run.
+ */
+async function runHistory(world, years, sim = makeSim(world)) {
+  const was = game.mode;
+  game.mode = 'history';
+  const from = describeDate(world.day).year;
+  showLoading('Years passing');
+  let stop = false;
+  const btn = $('loading-stop');
+  btn.hidden = false;
+  btn.onclick = () => {
+    stop = true;
+    btn.disabled = true;
+    btn.textContent = 'Stopping…';
+  };
+  const humans = () => world.creatures.reduce((n, c) => n + (c.species === 'human' ? 1 : 0), 0);
+  try {
+    return await passYears(sim, years, {
+      shouldStop: () => stop,
+      onProgress: (done, total) => {
+        const year = from + Math.floor(done / DAYS_PER_YEAR);
+        const places = world.settlements.filter((s) => s.tier !== 'ruin').length;
+        setLoading(done / total, `Year ${year} · ${humans().toLocaleString()} people · ${places} ${places === 1 ? 'settlement' : 'settlements'}`);
+      },
+    });
+  } finally {
+    btn.hidden = true;
+    btn.disabled = false;
+    btn.textContent = 'Stop here';
+    game.mode = was;
+  }
+}
+
+/** From the pause menu: let years pass in the world being played. */
+$('years-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (game.mode !== 'playing') return;
+  const years = +new FormData(e.target).get('years');
+  const world = game.world;
+  hideModal('years');
+  hideModal('pause');
+  const speed = game.sim.speedIndex;
+  game.sim.setSpeed(0);
+  if ($('years-seed').checked && !world.creatures.some((c) => c.species === 'human')) {
+    seedPeoples(world, ['human', 'elf', 'dwarf', 'orc']);
+    world.record('settlement', 'New peoples came to the land.');
+  }
+  const camera = view.controls.getState();
+  try {
+    const days = await runHistory(world, years, game.sim);
+    setLoading(1, 'Laying the ground');
+    await nextFrame();
+    // Roads, fields, cleared woods and new towns: draw the world afresh.
+    view.setWorld(world, camera);
+    game.chronicleSeen = world.chronicle.length;
+    toast(`${Math.round(days / DAYS_PER_YEAR)} years have passed. It is now ${describeDate(world.day).text}.`);
+  } finally {
+    $('loading').hidden = true;
+    game.sim.setSpeed(speed || game.lastSpeed);
+  }
+});
+
 function startGame(world, { slotId = null, slotName = null, camera = null, isNew = false } = {}) {
   game.mode = 'playing';
   game.world = world;
-  game.sim = new Simulation(world);
-  game.sim.systems.push(new LifeSystem(), new SettlementSystem(), new FireSystem(), new WeatherSystem(), new GrowthSystem());
+  game.sim = makeSim(world);
   syncWind(world);
   game.slotId = slotId;
   game.slotName = slotName;
@@ -416,6 +500,10 @@ $('p-save').onclick = () => save(false);
 $('p-save-as').onclick = () => save(true);
 $('p-export').onclick = exportCurrent;
 $('p-load').onclick = openLoad;
+$('p-years').onclick = () => {
+  $('years-seed').closest('label').hidden = game.world.creatures.some((c) => c.species === 'human');
+  showModal('years');
+};
 $('p-controls').onclick = () => showModal('controls');
 $('p-settings').onclick = openSettings;
 $('p-quit').onclick = async () => {
@@ -514,6 +602,11 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  if (game.mode === 'history') {
+    // Years are passing behind the loading screen: nothing to draw.
+    requestAnimationFrame(frame);
+    return;
+  }
   if (game.mode === 'playing' && game.sim) {
     game.sim.update(dt);
     view.update(dt);

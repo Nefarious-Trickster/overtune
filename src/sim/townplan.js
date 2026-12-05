@@ -685,6 +685,14 @@ const GATE_HALF = 1.5;
 export function rebuildWallMask(world) {
   const W = world.width;
   const D = world.depth;
+  // Walls change seldom: only redraw the mask when one is finished, opened or lost.
+  let key = '';
+  for (const st of world.settlements) {
+    if (st.tier === 'ruin') continue;
+    for (const b of st.buildings) if (b.line && b.built >= 1) key += `${st.id}:${b.x.toFixed(1)},${b.z.toFixed(1)},${b.line.length},${b.gates?.length ?? 0},${b.skip?.filter(Boolean).length ?? 0};`;
+  }
+  if (world.wallMask && world.wallMask.length === W * D && world.wallKey === key) return;
+  Object.defineProperty(world, 'wallKey', { value: key, writable: true, configurable: true, enumerable: false });
   if (!world.wallMask || world.wallMask.length !== W * D) {
     world.wallMask = new Uint8Array(W * D);
     world.wallCells = [];
